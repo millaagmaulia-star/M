@@ -9,34 +9,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.CyanPrecision
-import com.example.ui.theme.GlassBorder
-import com.example.ui.theme.StudioSurface
-import com.example.ui.theme.StudioSurfaceElevated
+import com.example.ui.theme.GoldBorder
+import com.example.ui.theme.LuxuryGold
+import com.example.ui.theme.StudioCard
+import com.example.ui.theme.StudioCardElevated
 
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(16.dp),
     accentHighlight: Boolean = false,
     borderWidth: Dp = 1.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val bgBrush = Brush.verticalGradient(
         colors = listOf(
-            StudioSurfaceElevated.copy(alpha = 0.78f),
-            StudioSurface.copy(alpha = 0.86f)
+            StudioCardElevated.copy(alpha = 0.86f),
+            StudioCard.copy(alpha = 0.92f)
         )
     )
     val borderBrush = Brush.verticalGradient(
         colors = if (accentHighlight) {
-            listOf(CyanPrecision.copy(alpha = 0.55f), GlassBorder)
+            listOf(LuxuryGold.copy(alpha = 0.78f), GoldBorder)
         } else {
-            listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.05f))
+            listOf(GoldBorder.copy(alpha = 0.95f), GoldBorder.copy(alpha = 0.45f))
         }
     )
 

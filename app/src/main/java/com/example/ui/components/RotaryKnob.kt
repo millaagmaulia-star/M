@@ -32,7 +32,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.StudioSurfaceElevated
+import com.example.ui.theme.GlowingAmber
+import com.example.ui.theme.GoldBorder
+import com.example.ui.theme.LuxuryGold
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -41,7 +43,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Precision tactile studio rotary knob with vertical/circular drag gesture and double-tap reset.
+ * Large metallic studio rotary knob in brushed obsidian & luxury gold/amber.
  */
 @Composable
 fun RotaryKnob(
@@ -49,11 +51,11 @@ fun RotaryKnob(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     unitSuffix: String,
-    accentColor: Color,
+    accentColor: Color = LuxuryGold,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     defaultValue: Float = 0f,
-    knobSize: Dp = 88.dp,
+    knobSize: Dp = 96.dp,
     testTag: String = "rotary_knob"
 ) {
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
@@ -70,9 +72,7 @@ fun RotaryKnob(
                 .size(knobSize)
                 .testTag(testTag)
                 .pointerInput(valueRange) {
-                    detectTapGestures(
-                        onDoubleTap = { onValueChange(defaultValue) }
-                    )
+                    detectTapGestures(onDoubleTap = { onValueChange(defaultValue) })
                 }
                 .pointerInput(valueRange) {
                     detectDragGestures(
@@ -81,24 +81,43 @@ fun RotaryKnob(
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            val delta = (-dragAmount.y + dragAmount.x * 0.5f) / 220f
+                            val delta = (-dragAmount.y + dragAmount.x * 0.5f) / 210f
                             dragAccumulator = (dragAccumulator + delta).coerceIn(0f, 1f)
-                            val newValue = valueRange.start + dragAccumulator * span
-                            onValueChange(newValue)
+                            onValueChange(valueRange.start + dragAccumulator * span)
                         }
                     )
                 },
             contentAlignment = Alignment.Center
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeW = 7.dp.toPx()
-                val pad = strokeW * 0.7f
+                val strokeW = 6.dp.toPx()
+                val pad = strokeW * 0.85f
                 val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
                 val topLeft = Offset(pad, pad)
 
-                // Background track arc (270 degrees from 135° to 405°)
+                // Outer tick ring
+                for (tick in 0..10) {
+                    val tickAngle = (135.0 + 27.0 * tick) * (PI / 180.0)
+                    val rIn = size.minDimension * 0.44f
+                    val rOut = size.minDimension * 0.49f
+                    drawLine(
+                        color = if (tick / 10f <= normalized) GlowingAmber else GoldBorder,
+                        start = Offset(
+                            center.x + (cos(tickAngle) * rIn).toFloat(),
+                            center.y + (sin(tickAngle) * rIn).toFloat()
+                        ),
+                        end = Offset(
+                            center.x + (cos(tickAngle) * rOut).toFloat(),
+                            center.y + (sin(tickAngle) * rOut).toFloat()
+                        ),
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Background arc
                 drawArc(
-                    color = Color.White.copy(alpha = 0.10f),
+                    color = GoldBorder.copy(alpha = 0.55f),
                     startAngle = 135f,
                     sweepAngle = 270f,
                     useCenter = false,
@@ -107,10 +126,10 @@ fun RotaryKnob(
                     style = Stroke(width = strokeW, cap = StrokeCap.Round)
                 )
 
-                // Active glow arc
+                // Active Gold/Amber glow arc
                 drawArc(
                     brush = Brush.sweepGradient(
-                        listOf(accentColor.copy(alpha = 0.5f), accentColor, Color.White)
+                        listOf(LuxuryGold.copy(alpha = 0.6f), GlowingAmber, Color(0xFFFFE082))
                     ),
                     startAngle = 135f,
                     sweepAngle = 270f * normalized,
@@ -120,29 +139,31 @@ fun RotaryKnob(
                     style = Stroke(width = strokeW, cap = StrokeCap.Round)
                 )
 
-                // Inner metallic brushed dial cap
-                val innerRadius = (size.minDimension * 0.34f)
+                // Brushed dark metal dial body
+                val innerRadius = size.minDimension * 0.34f
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF283244),
-                            StudioSurfaceElevated,
-                            Color(0xFF0A0D14)
+                            Color(0xFF2E2A22),
+                            Color(0xFF1A191B),
+                            Color(0xFF0A0A0C)
                         ),
                         center = Offset(center.x - innerRadius * 0.25f, center.y - innerRadius * 0.25f),
-                        radius = innerRadius * 1.4f
+                        radius = innerRadius * 1.45f
                     ),
                     radius = innerRadius,
                     center = center
                 )
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.15f),
+                    brush = Brush.linearGradient(
+                        listOf(LuxuryGold.copy(alpha = 0.7f), GoldBorder)
+                    ),
                     radius = innerRadius,
                     center = center,
-                    style = Stroke(width = 1.dp.toPx())
+                    style = Stroke(width = 1.2.dp.toPx())
                 )
 
-                // Dial pointer tick
+                // Gold pointer tick
                 val angleRad = (135.0 + 270.0 * normalized) * (PI / 180.0)
                 val startR = innerRadius * 0.35f
                 val endR = innerRadius * 0.85f

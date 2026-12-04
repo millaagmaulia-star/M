@@ -2,14 +2,14 @@ package com.example.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Color
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -47,9 +47,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.player.YouTubePlayerUtils
-import com.example.player.YouTubeTarget
-import com.example.ui.theme.CyanPrecision
+import com.example.ui.theme.CrimsonClip
+import com.example.ui.theme.GoldBorder
+import com.example.ui.theme.LuxuryGold
 import com.example.ui.theme.StudioAbyss
+import com.example.ui.theme.StudioCard
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
@@ -57,35 +59,38 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun YouTubeWebPlayer(
     videoId: String?,
-    searchUrl: String?,
-    tempoMultiplier: Float,
-    isBypassed: Boolean,
     errorMessage: String?,
-    onVideoPickedFromSearch: (String) -> Unit,
-    onTitleUpdated: (String) -> Unit,
-    onPlaybackStateChanged: (Int) -> Unit,
-    onPlayerError: (Int) -> Unit,
+    onOpenSearchClicked: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var lastLoadedKey by remember { mutableStateOf<String?>(null) }
+    var lastLoadedId by remember { mutableStateOf<String?>(null) }
 
-    // Empty state before user pastes URL or opens local file
-    if (videoId == null && searchUrl == null) {
+    val containerShape = RoundedCornerShape(16.dp)
+
+    if (videoId == null) {
         Box(
             modifier = modifier
-                .fillMaxSize()
-                .background(StudioAbyss),
+                .shadow(
+                    elevation = 18.dp,
+                    shape = containerShape,
+                    ambientColor = LuxuryGold.copy(alpha = 0.45f),
+                    spotColor = LuxuryGold.copy(alpha = 0.45f)
+                )
+                .clip(containerShape)
+                .background(StudioCard)
+                .border(1.dp, GoldBorder, containerShape)
+                .clickable(onClick = onOpenSearchClicked),
             contentAlignment = Alignment.Center
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_studio_backdrop),
-                contentDescription = "RSPmusic studio mastering room",
+                contentDescription = "RSPmusic Studio Gold Backdrop",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(0.42f)
+                    .alpha(0.38f)
             )
             Box(
                 modifier = Modifier
@@ -94,8 +99,8 @@ fun YouTubeWebPlayer(
                         Brush.verticalGradient(
                             colors = listOf(
                                 StudioAbyss.copy(alpha = 0.72f),
-                                StudioAbyss.copy(alpha = 0.45f),
-                                StudioAbyss.copy(alpha = 0.90f)
+                                StudioAbyss.copy(alpha = 0.48f),
+                                StudioAbyss.copy(alpha = 0.88f)
                             )
                         )
                     )
@@ -103,32 +108,33 @@ fun YouTubeWebPlayer(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(24.dp)
+                modifier = Modifier.padding(20.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(56.dp)
                         .clip(CircleShape)
-                        .background(CyanPrecision.copy(alpha = 0.14f)),
+                        .background(LuxuryGold.copy(alpha = 0.16f))
+                        .border(1.dp, LuxuryGold.copy(alpha = 0.55f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayCircle,
                         contentDescription = null,
-                        tint = CyanPrecision,
-                        modifier = Modifier.size(38.dp)
+                        tint = LuxuryGold,
+                        modifier = Modifier.size(34.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Audiophile YouTube & Hi-Res Studio",
+                    text = "Studio Gold & Obsidian Audio Engine",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextPrimary,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Paste a YouTube link, search above, or open a local FLAC / WAV / MP3 / MP4 file for real-time DSP mastering.",
+                    text = "Ketuk ikon pencarian di kanan atas untuk menempel link YouTube (16:9), atau pilih file Hi-Res lokal di Tab OUTPUT & TIME.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     textAlign = TextAlign.Center
@@ -174,15 +180,18 @@ fun YouTubeWebPlayer(
         }
     }
 
-    // Update YouTube playback speed when DSP tempo changes
-    LaunchedEffect(tempoMultiplier, isBypassed, videoId) {
-        if (videoId != null) {
-            val rate = if (isBypassed) 1.0f else tempoMultiplier.coerceIn(0.5f, 2.0f)
-            webViewRef?.evaluateJavascript("if(window.rspSetPlaybackRate) window.rspSetPlaybackRate($rate);", null)
-        }
-    }
-
-    Box(modifier = modifier.fillMaxSize().background(StudioAbyss)) {
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 20.dp,
+                shape = containerShape,
+                ambientColor = LuxuryGold.copy(alpha = 0.50f),
+                spotColor = LuxuryGold.copy(alpha = 0.50f)
+            )
+            .clip(containerShape)
+            .background(StudioAbyss)
+            .border(1.dp, LuxuryGold.copy(alpha = 0.48f), containerShape)
+    ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -195,70 +204,21 @@ fun YouTubeWebPlayer(
                     settings.useWideViewPort = true
                     settings.loadWithOverviewMode = true
                     webChromeClient = WebChromeClient()
-                    addJavascriptInterface(
-                        object {
-                            @JavascriptInterface
-                            fun onPlayerReady() {
-                                // Handled via main thread post if needed
-                            }
-
-                            @JavascriptInterface
-                            fun onVideoTitle(title: String) {
-                                post { onTitleUpdated(title) }
-                            }
-
-                            @JavascriptInterface
-                            fun onPlaybackState(state: Int) {
-                                post { onPlaybackStateChanged(state) }
-                            }
-
-                            @JavascriptInterface
-                            fun onPlayerError(code: Int) {
-                                post { onPlayerError(code) }
-                            }
-                        },
-                        "RSPBridge"
-                    )
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?
-                        ): Boolean {
-                            val url = request?.url?.toString() ?: return false
-                            // Intercept video watch clicks during YouTube search browsing
-                            if (searchUrl != null && (url.contains("watch?v=") || url.contains("youtu.be/") || url.contains("/shorts/"))) {
-                                val parsed = YouTubePlayerUtils.parseInput(url)
-                                if (parsed is YouTubeTarget.VideoId) {
-                                    onVideoPickedFromSearch(parsed.id)
-                                    return true
-                                }
-                            }
-                            return false
-                        }
-                    }
+                    webViewClient = WebViewClient()
                     webViewRef = this
                 }
             },
             update = { wv ->
-                val targetKey = when {
-                    videoId != null -> "vid:$videoId"
-                    searchUrl != null -> "search:$searchUrl"
-                    else -> null
-                }
-                if (targetKey != null && targetKey != lastLoadedKey) {
-                    lastLoadedKey = targetKey
-                    if (videoId != null) {
-                        val html = YouTubePlayerUtils.buildIFrameHtml(videoId)
-                        wv.loadDataWithBaseURL(
-                            "https://www.youtube.com",
-                            html,
-                            "text/html",
-                            "UTF-8",
-                            null
-                        )
-                    } else if (searchUrl != null) {
-                        wv.loadUrl(searchUrl)
-                    }
+                if (videoId != lastLoadedId) {
+                    lastLoadedId = videoId
+                    val html = YouTubePlayerUtils.buildCleanEmbedHtml(videoId)
+                    wv.loadDataWithBaseURL(
+                        "https://www.youtube.com",
+                        html,
+                        "text/html",
+                        "UTF-8",
+                        null
+                    )
                 }
             }
         )
@@ -267,15 +227,16 @@ fun YouTubeWebPlayer(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(16.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(StudioAbyss.copy(alpha = 0.9f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(StudioAbyss.copy(alpha = 0.92f))
+                    .border(1.dp, CrimsonClip.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = errorMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CrimsonClip
                 )
             }
         }

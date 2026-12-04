@@ -34,8 +34,8 @@ enum class ReverbMode(val displayName: String) {
 enum class OutputRoute(val displayName: String) {
     AUTO("Auto"),
     SPEAKER("Speaker HP"),
-    WIRED_USB_DAC("Cable / USB DAC"),
-    BLUETOOTH("Bluetooth Audio")
+    WIRED_USB_DAC("USB DAC"),
+    BLUETOOTH("Bluetooth")
 }
 
 enum class PlaybackSourceMode {
@@ -43,46 +43,48 @@ enum class PlaybackSourceMode {
     LOCAL_MEDIA
 }
 
-enum class DspTab(val title: String, val shortTitle: String) {
-    SUB_BASS("Sub & Bass", "Bass"),
-    EQUALIZER("10-Band EQ", "EQ"),
-    DYNAMICS("Multi-Band", "Dynamics"),
-    SPATIAL("Spatial Lab", "Spatial"),
-    TIME_PITCH("Phase & Pitch", "Phase"),
-    OUTPUT_DAC("Hi-Res & DAC", "Output")
+enum class DspTab(val title: String) {
+    SUB_BASS("SUB & BASS"),
+    EQUALIZER("EQUALIZER"),
+    PRO_DSP("PRO DSP"),
+    OUTPUT_TIME("OUTPUT & TIME")
+}
+
+enum class DspConnectionStatus(val badgeText: String) {
+    ACTIVE_24BIT("DSP ON • 24-BIT"),
+    STANDBY("DSP STANDBY"),
+    BYPASSED("DSP BYPASSED")
 }
 
 data class DspState(
     val isBypassed: Boolean = false,
-    // 1. Sub & Bass Precision Engine
-    val subBassBoostDb: Float = 2.5f,
+    // Tab 1: SUB & BASS
+    val subBassBoostDb: Float = 3.0f,
     val subHarmonicSynth: Float = 0.25f,
     val lowPassCrossoverHz: Float = 95f,
-    val punchBassDb: Float = 1.5f,
-    val vocalTrebleClarityDb: Float = 2.2f,
-    // 2. 10-Band EQ (31Hz, 62Hz, 125Hz, 250Hz, 500Hz, 1kHz, 2kHz, 4kHz, 8kHz, 16kHz)
+    val punchBassDb: Float = 2.0f,
+    val vocalTrebleClarityDb: Float = 2.4f,
+    // Tab 2: EQUALIZER (10-Band: 31Hz - 16kHz)
     val eqBandsDb: List<Float> = EqPreset.AUDIOPHILE_CLEAR.bandsDb,
     val activePreset: EqPreset = EqPreset.AUDIOPHILE_CLEAR,
-    // 3. Dynamics, Multi-Band & Anti-Distortion
+    // Tab 3: PRO DSP (Dynamics, Multi-Band & Spatial)
     val multibandEnabled: Boolean = true,
     val compLowDb: Float = 2.5f,
     val compMidDb: Float = 1.5f,
     val compHighDb: Float = 2.0f,
     val limiterCeilingDb: Float = -0.3f,
     val autoGainEnabled: Boolean = true,
-    // 4. Spatial & Headphone Acoustics
-    val reverbAmount: Float = 0.10f,
+    val reverbAmount: Float = 0.12f,
     val reverbMode: ReverbMode = ReverbMode.STUDIO_ROOM,
     val stereoWidth: Float = 1.15f,
     val crossfeedAmount: Float = 0.22f,
-    // 5. Time Alignment, Phase & Pitch
+    // Tab 4: OUTPUT & TIME
     val delayLeftMs: Float = 0f,
     val delayRightMs: Float = 0f,
     val phaseFlipLeft: Boolean = false,
     val phaseFlipRight: Boolean = false,
     val pitchSemitones: Float = 0f,
     val tempoMultiplier: Float = 1.0f,
-    // 6. Output Hi-Res, DAC & Routing
     val outputRoute: OutputRoute = OutputRoute.AUTO,
     val hiResResampling: Boolean = true,
     val ditheringEnabled: Boolean = true
@@ -97,14 +99,17 @@ data class DspState(
 }
 
 data class AudioTelemetry(
-    val spectrumBands: List<Float> = List(32) { 0.04f },
+    val spectrumBands: List<Float> = List(28) { 0.04f },
+    val peakHoldBands: List<Float> = List(28) { 0.04f },
     val peakDb: Float = -60f,
     val rmsDb: Float = -60f,
     val isClipping: Boolean = false,
     val gainReductionDb: Float = 0f,
     val sampleRateHz: Int = 48000,
     val bitDepth: Int = 24,
-    val dspBackendLabel: String = "32-bit Float DSP Engine"
+    val dspBackendLabel: String = "Global Mix Session 0",
+    val connectionStatus: DspConnectionStatus = DspConnectionStatus.STANDBY,
+    val standbyHint: String? = null
 )
 
 data class LocalMediaItem(

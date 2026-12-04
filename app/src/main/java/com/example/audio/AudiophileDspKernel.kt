@@ -10,31 +10,31 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
- * Real-time high-precision 64-bit internal / 32-bit float audiophile DSP kernel.
- * Uses pre-allocated buffers and linear parameter smoothing to prevent audio clicks/glitches.
+ * Real-time 64-bit internal / 32-bit float audiophile DSP kernel.
+ * Supports avoiding double-EQ when Global Output Mix (session 0) hardware DSP is active.
  */
 class AudiophileDspKernel {
 
     private var sampleRate = 48000.0
     @Volatile
     private var targetState = DspState()
+    @Volatile
+    var globalHardwareEqActive: Boolean = false
 
-    // Smoothed scalar parameters (linearly interpolated per audio frame)
-    private var smoothBypassMix = 1.0 // 1.0 = DSP active, 0.0 = bypassed
-    private var smoothSubBoostDb = 2.5
+    private var smoothBypassMix = 1.0
+    private var smoothSubBoostDb = 3.0
     private var smoothSubHarmonic = 0.25
     private var smoothCrossoverHz = 95.0
-    private var smoothPunchBassDb = 1.5
-    private var smoothVocalClarityDb = 2.2
+    private var smoothPunchBassDb = 2.0
+    private var smoothVocalClarityDb = 2.4
     private var smoothStereoWidth = 1.15
     private var smoothCrossfeed = 0.22
-    private var smoothReverbAmount = 0.10
+    private var smoothReverbAmount = 0.12
     private var smoothLimiterCeilingLin = 0.966
     private var smoothDelayLeftSamples = 0.0
     private var smoothDelayRightSamples = 0.0
@@ -42,18 +42,14 @@ class AudiophileDspKernel {
 
     private var lastFilterUpdateCounter = 0
 
-    // Sub & Clarity filters
     private val subLowShelf = BiquadFilter()
     private val subSynthBandpassLpf = BiquadFilter()
     private val subSynthCrossoverLpf = BiquadFilter()
     private val punchBassFilter = BiquadFilter()
     private val vocalPresenceFilter = BiquadFilter()
     private val airTrebleFilter = BiquadFilter()
-
-    // 10-Band EQ filters
     private val eqFilters = Array(10) { BiquadFilter() }
 
-    // 3-Band Multi-Band Compressor crossovers
     private val mbLowLpf = BiquadFilter()
     private val mbHighHpf = BiquadFilter()
     private val mbMidHpf = BiquadFilter()
@@ -63,24 +59,20 @@ class AudiophileDspKernel {
     private var envMid = 0.0
     private var envHigh = 0.0
 
-    // Sub-harmonic synthesizer state (octave divider + envelope follower)
     private var subPrevSign = false
     private var subOctaveFlip = 1.0
     private var subEnv = 0.0
 
-    // Crossfeed filter + delay
     private val crossfeedLpfL = BiquadFilter()
     private val crossfeedLpfR = BiquadFilter()
     private val crossfeedDelayBufL = DoubleArray(128)
     private val crossfeedDelayBufR = DoubleArray(128)
     private var crossfeedIdx = 0
 
-    // Time alignment delay buffers (up to 4096 samples = ~85ms at 48kHz)
     private val delayBufL = DoubleArray(4096)
     private val delayBufR = DoubleArray(4096)
     private var delayWriteIdx = 0
 
-    // Schroeder-style stereo reverb (4 parallel comb filters + 2 allpass filters per channel)
     private val combDelays = intArrayOf(1116, 1188, 1277, 1356)
     private val combBuffersL = Array(4) { DoubleArray(2048) }
     private val combBuffersR = Array(4) { DoubleArray(2048) }
@@ -95,27 +87,26 @@ class AudiophileDspKernel {
     private val allpassIdxL = IntArray(2)
     private val allpassIdxR = IntArray(2)
 
-    // Auto-Gain RMS tracker & Limiter envelope
     private var autoGainRms = 0.1
     private var autoGainMultiplier = 1.0
     private var limiterEnv = 1.0
     private var lastGainReductionDb = 0.0
 
-    // Real-time 32-band analyzer (Goertzel / bank of 32 resonant band detectors)
-    private val spectrumCenterFreqs = DoubleArray(32) { i ->
-        25.0 * (18000.0 / 25.0).pow(i / 31.0)
+    // 28-band Goertzel RTA (Sub-Bass 25Hz left -> Vocals middle -> Treble 18kHz right)
+    private val bandCount = 28
+    private val spectrumCenterFreqs = DoubleArray(bandCount) { i ->
+        25.0 * (18000.0 / 25.0).pow(i / (bandCount - 1).toDouble())
     }
-    private val spectrumCoefs = DoubleArray(32)
-    private val spectrumS1 = DoubleArray(32)
-    private val spectrumS2 = DoubleArray(32)
-    private val spectrumLevels = FloatArray(32) { 0.04f }
+    private val spectrumCoefs = DoubleArray(bandCount)
+    private val spectrumS1 = DoubleArray(bandCount)
+    private val spectrumS2 = DoubleArray(bandCount)
+    private val spectrumLevels = FloatArray(bandCount) { 0.04f }
+    private val peakHoldLevels = FloatArray(bandCount) { 0.04f }
     private var spectrumSampleCount = 0
     private var framePeak = 0.0
     private var frameRmsAccum = 0.0
     private var frameRmsCount = 0
     private var clipHoldFrames = 0
-
-    // TPDF Dithering PRNG state
     private var lastTriangularNoise = 0.0
 
     fun configure(sampleRateHz: Int) {
@@ -164,14 +155,13 @@ class AudiophileDspKernel {
     }
 
     private fun recomputeAnalyzerCoeffs() {
-        for (i in 0 until 32) {
+        for (i in 0 until bandCount) {
             val w = 2.0 * PI * min(spectrumCenterFreqs[i], sampleRate * 0.45) / sampleRate
             spectrumCoefs[i] = 2.0 * cos(w)
         }
     }
 
     private fun recomputeAllFilters(force: Boolean = false) {
-        val st = targetState
         subLowShelf.configure(BiquadFilter.Type.LOW_SHELF, sampleRate, 55.0, 0.707, smoothSubBoostDb)
         subSynthBandpassLpf.configure(BiquadFilter.Type.LOW_PASS, sampleRate, 110.0, 0.707)
         subSynthCrossoverLpf.configure(BiquadFilter.Type.LOW_PASS, sampleRate, smoothCrossoverHz, 0.707)
@@ -194,12 +184,15 @@ class AudiophileDspKernel {
         }
     }
 
-    /**
-     * Processes interleaved stereo float buffer in-place (`samples.size >= frameCount * 2`).
-     */
-    fun processStereoFloatBuffer(samples: FloatArray, frameCount: Int, applyDitherFor16Bit: Boolean = false) {
+    fun processStereoFloatBuffer(
+        samples: FloatArray,
+        frameCount: Int,
+        applyDitherFor16Bit: Boolean = false,
+        forceFullChain: Boolean = false
+    ) {
         val st = targetState
-        val smoothCoeff = (1.0 / (sampleRate * 0.015)).coerceIn(0.0005, 0.02) // ~15ms smooth glide
+        val applyEqAndSubInSoftware = forceFullChain || !globalHardwareEqActive
+        val smoothCoeff = (1.0 / (sampleRate * 0.015)).coerceIn(0.0005, 0.02)
         val targetBypassMix = if (st.isBypassed) 0.0 else 1.0
         val targetCeilingLin = 10.0.pow(st.limiterCeilingDb.toDouble() / 20.0).coerceIn(0.25, 0.995)
         val targetDelayL = (st.delayLeftMs * 0.001 * sampleRate).coerceIn(0.0, 3800.0)
@@ -213,7 +206,6 @@ class AudiophileDspKernel {
         val combDamp = if (st.reverbMode == ReverbMode.CONCERT_HALL) 0.25 else 0.42
 
         for (frame in 0 until frameCount) {
-            // Linear parameter interpolation per sample (zero zipper/popping)
             smoothBypassMix += (targetBypassMix - smoothBypassMix) * smoothCoeff
             smoothSubBoostDb += (st.subBassBoostDb - smoothSubBoostDb) * smoothCoeff
             smoothSubHarmonic += (st.subHarmonicSynth - smoothSubHarmonic) * smoothCoeff
@@ -232,7 +224,6 @@ class AudiophileDspKernel {
                 smoothEqBands[b] += (targetBand - smoothEqBands[b]) * smoothCoeff
             }
 
-            // Recompute biquad coefficients every 64 frames (~1.3ms) for ultra-smooth automation
             if ((lastFilterUpdateCounter++ and 63) == 0) {
                 recomputeAllFilters(force = false)
             }
@@ -245,7 +236,7 @@ class AudiophileDspKernel {
             var wetL = dryL
             var wetR = dryR
 
-            // 1. Sub-Harmonic Synthesizer + Sub-Bass Boost + Punch Bass + Vocal Clarity
+            // Sub-Harmonic Synthesizer (always runs in software kernel since hardware lacks octave synth)
             val monoSubIn = 0.5 * (wetL + wetR)
             val subDetect = subSynthBandpassLpf.processLeft(monoSubIn)
             val currSign = subDetect >= 0.0
@@ -253,50 +244,48 @@ class AudiophileDspKernel {
                 subOctaveFlip = -subOctaveFlip
             }
             subPrevSign = currSign
-            val absDetect = abs(subDetect)
-            subEnv += (absDetect - subEnv) * 0.008
-            val generatedSub = tanh(subOctaveFlip * subEnv * 2.2) * 0.55
+            subEnv += (abs(subDetect) - subEnv) * 0.008
+            val generatedSub = tanh(subOctaveFlip * subEnv * 2.2) * 0.50
             val filteredSub = subSynthCrossoverLpf.processLeft(generatedSub) * smoothSubHarmonic
+            wetL += filteredSub
+            wetR += filteredSub
 
-            wetL = subLowShelf.processLeft(wetL) + filteredSub
-            wetR = subLowShelf.processRight(wetR) + filteredSub
+            if (applyEqAndSubInSoftware) {
+                wetL = subLowShelf.processLeft(wetL)
+                wetR = subLowShelf.processRight(wetR)
+                wetL = punchBassFilter.processLeft(wetL)
+                wetR = punchBassFilter.processRight(wetR)
+                wetL = vocalPresenceFilter.processLeft(wetL)
+                wetR = vocalPresenceFilter.processRight(wetR)
+                wetL = airTrebleFilter.processLeft(wetL)
+                wetR = airTrebleFilter.processRight(wetR)
+                for (b in 0 until 10) {
+                    wetL = eqFilters[b].processLeft(wetL)
+                    wetR = eqFilters[b].processRight(wetR)
+                }
 
-            wetL = punchBassFilter.processLeft(wetL)
-            wetR = punchBassFilter.processRight(wetR)
+                if (st.multibandEnabled) {
+                    val lowL = mbLowLpf.processLeft(wetL)
+                    val lowR = mbLowLpf.processRight(wetR)
+                    val highL = mbHighHpf.processLeft(wetL)
+                    val highR = mbHighHpf.processRight(wetR)
+                    val midL = mbMidLpf.processLeft(mbMidHpf.processLeft(wetL))
+                    val midR = mbMidLpf.processRight(mbMidHpf.processRight(wetR))
 
-            wetL = vocalPresenceFilter.processLeft(wetL)
-            wetR = vocalPresenceFilter.processRight(wetR)
-            wetL = airTrebleFilter.processLeft(wetL)
-            wetR = airTrebleFilter.processRight(wetR)
+                    envLow = updateEnvelope(envLow, max(abs(lowL), abs(lowR)), 0.004, 0.0004)
+                    envMid = updateEnvelope(envMid, max(abs(midL), abs(midR)), 0.008, 0.0007)
+                    envHigh = updateEnvelope(envHigh, max(abs(highL), abs(highR)), 0.012, 0.001)
 
-            // 2. 10-Band Parametric/Graphic EQ
-            for (b in 0 until 10) {
-                wetL = eqFilters[b].processLeft(wetL)
-                wetR = eqFilters[b].processRight(wetR)
+                    val gLow = computeBandGain(envLow, st.compLowDb.toDouble())
+                    val gMid = computeBandGain(envMid, st.compMidDb.toDouble())
+                    val gHigh = computeBandGain(envHigh, st.compHighDb.toDouble())
+
+                    wetL = lowL * gLow + midL * gMid + highL * gHigh
+                    wetR = lowR * gLow + midR * gMid + highR * gHigh
+                }
             }
 
-            // 3. 3-Band Multi-Band Compressor
-            if (st.multibandEnabled) {
-                val lowL = mbLowLpf.processLeft(wetL)
-                val lowR = mbLowLpf.processRight(wetR)
-                val highL = mbHighHpf.processLeft(wetL)
-                val highR = mbHighHpf.processRight(wetR)
-                val midL = mbMidLpf.processLeft(mbMidHpf.processLeft(wetL))
-                val midR = mbMidLpf.processRight(mbMidHpf.processRight(wetR))
-
-                envLow = updateEnvelope(envLow, max(abs(lowL), abs(lowR)), 0.004, 0.0004)
-                envMid = updateEnvelope(envMid, max(abs(midL), abs(midR)), 0.008, 0.0007)
-                envHigh = updateEnvelope(envHigh, max(abs(highL), abs(highR)), 0.012, 0.001)
-
-                val gLow = computeBandGain(envLow, st.compLowDb.toDouble())
-                val gMid = computeBandGain(envMid, st.compMidDb.toDouble())
-                val gHigh = computeBandGain(envHigh, st.compHighDb.toDouble())
-
-                wetL = lowL * gLow + midL * gMid + highL * gHigh
-                wetR = lowR * gLow + midR * gMid + highR * gHigh
-            }
-
-            // 4. Spatial & Headphone Acoustics (Crossfeed + Stereo Widener + Room/Hall Reverb)
+            // Spatial & Headphone Acoustics
             if (smoothCrossfeed > 0.001) {
                 val readIdx = (crossfeedIdx - crossfeedSamples + 128) and 127
                 val delayedR = crossfeedDelayBufR[readIdx]
@@ -312,45 +301,40 @@ class AudiophileDspKernel {
                 wetR = outR
             }
 
-            // Mid/Side Stereo Widening
             val mid = 0.5 * (wetL + wetR)
             val side = 0.5 * (wetL - wetR) * smoothStereoWidth
             wetL = mid + side
             wetR = mid - side
 
-            // Room / Hall Reverb
-            if (smoothReverbAmount > 0.002) {
+            if (applyEqAndSubInSoftware && smoothReverbAmount > 0.002) {
                 val revL = processReverbLeft(wetL, combFeedback, combDamp)
                 val revR = processReverbRight(wetR, combFeedback, combDamp)
-                val mix = smoothReverbAmount * 0.38
+                val mix = smoothReverbAmount * 0.35
                 wetL = wetL * (1.0 - mix * 0.25) + revL * mix
                 wetR = wetR * (1.0 - mix * 0.25) + revR * mix
             }
 
-            // 5. Time Alignment Delay & Phase Flip (0° / 180°)
+            // Time Alignment Delay & Phase Flip
             delayBufL[delayWriteIdx] = wetL
             delayBufR[delayWriteIdx] = wetR
             wetL = readFractionalDelay(delayBufL, delayWriteIdx, smoothDelayLeftSamples) * phaseSignL
             wetR = readFractionalDelay(delayBufR, delayWriteIdx, smoothDelayRightSamples) * phaseSignR
             delayWriteIdx = (delayWriteIdx + 1) and 4095
 
-            // 6. Auto-Gain / Loudness Normalizer
             if (st.autoGainEnabled) {
                 val energy = 0.5 * (wetL * wetL + wetR * wetR)
                 autoGainRms += (energy - autoGainRms) * 0.00015
                 val rms = sqrt(autoGainRms.coerceAtLeast(1e-7))
-                val targetRms = 0.20 // ~ -14 LUFS musical target
+                val targetRms = 0.20
                 val desired = (targetRms / rms).coerceIn(0.65, 1.85)
                 autoGainMultiplier += (desired - autoGainMultiplier) * 0.0004
                 wetL *= autoGainMultiplier
                 wetR *= autoGainMultiplier
             }
 
-            // 7. Smooth Bypass Crossfade
             var outL = dryL + (wetL - dryL) * smoothBypassMix
             var outR = dryR + (wetR - dryR) * smoothBypassMix
 
-            // 8. Precision Anti-Distortion Limiter
             val peakSample = max(abs(outL), abs(outR))
             val targetGain = if (peakSample > smoothLimiterCeilingLin) {
                 smoothLimiterCeilingLin / peakSample
@@ -368,7 +352,6 @@ class AudiophileDspKernel {
             outL = tanh((outL * limiterEnv) / smoothLimiterCeilingLin.coerceAtLeast(0.1)) * smoothLimiterCeilingLin
             outR = tanh((outR * limiterEnv) / smoothLimiterCeilingLin.coerceAtLeast(0.1)) * smoothLimiterCeilingLin
 
-            // Optional TPDF Dithering (24-bit or 16-bit target)
             if (st.ditheringEnabled && !st.isBypassed) {
                 val lsb = if (applyDitherFor16Bit) 1.0 / 32768.0 else 1.0 / 8388608.0
                 val rnd = Random.nextDouble() - 0.5
@@ -380,11 +363,9 @@ class AudiophileDspKernel {
 
             val finalL = outL.coerceIn(-1.0, 1.0)
             val finalR = outR.coerceIn(-1.0, 1.0)
-
             samples[idxL] = finalL.toFloat()
             samples[idxR] = finalR.toFloat()
 
-            // Feed post-DSP signal into real-time spectrum & metering
             analyzeSample(0.5 * (finalL + finalR), max(abs(finalL), abs(finalR)))
         }
     }
@@ -399,8 +380,7 @@ class AudiophileDspKernel {
         val driven = env * driveLin
         val threshold = 0.28
         return if (driven > threshold) {
-            val ratio = 0.45 // ~2.2:1 musical glue compression
-            val compressed = threshold + (driven - threshold) * ratio
+            val compressed = threshold + (driven - threshold) * 0.45
             (compressed / driven.coerceAtLeast(1e-6)) * (1.0 + driveDb * 0.035)
         } else {
             1.0 + driveDb * 0.035
@@ -440,7 +420,7 @@ class AudiophileDspKernel {
     private fun processReverbRight(input: Double, feedback: Double, damp: Double): Double {
         var acc = 0.0
         for (i in 0 until 4) {
-            val delay = combDelays[i] + 23 // Stereo decorrelation offset
+            val delay = combDelays[i] + 23
             val idx = combIdxR[i]
             val out = combBuffersR[i][idx]
             combFilterStoreR[i] = out * (1.0 - damp) + combFilterStoreR[i] * damp
@@ -465,7 +445,7 @@ class AudiophileDspKernel {
         frameRmsAccum += mono * mono
         frameRmsCount++
 
-        for (i in 0 until 32) {
+        for (i in 0 until bandCount) {
             val s0 = mono + spectrumCoefs[i] * spectrumS1[i] - spectrumS2[i]
             spectrumS2[i] = spectrumS1[i]
             spectrumS1[i] = s0
@@ -473,17 +453,21 @@ class AudiophileDspKernel {
         spectrumSampleCount++
         if (spectrumSampleCount >= 512) {
             val invN = 1.0 / spectrumSampleCount
-            for (i in 0 until 32) {
+            for (i in 0 until bandCount) {
                 val s1 = spectrumS1[i]
                 val s2 = spectrumS2[i]
                 val power = (s1 * s1 + s2 * s2 - spectrumCoefs[i] * s1 * s2).coerceAtLeast(0.0)
                 val mag = sqrt(power) * invN * 2.8
                 val dbNorm = ((20.0 * log10(mag + 1e-5) + 54.0) / 54.0).coerceIn(0.03, 1.0).toFloat()
-                // Fast attack, smooth decay
                 spectrumLevels[i] = if (dbNorm > spectrumLevels[i]) {
                     spectrumLevels[i] * 0.35f + dbNorm * 0.65f
                 } else {
-                    spectrumLevels[i] * 0.78f + dbNorm * 0.22f
+                    max(dbNorm, spectrumLevels[i] - 0.045f).coerceAtLeast(0.03f)
+                }
+                peakHoldLevels[i] = if (spectrumLevels[i] >= peakHoldLevels[i]) {
+                    spectrumLevels[i]
+                } else {
+                    (peakHoldLevels[i] - 0.012f).coerceAtLeast(0.04f)
                 }
                 spectrumS1[i] = 0.0
                 spectrumS2[i] = 0.0
@@ -510,6 +494,7 @@ class AudiophileDspKernel {
 
         return AudioTelemetry(
             spectrumBands = spectrumLevels.toList(),
+            peakHoldBands = peakHoldLevels.toList(),
             peakDb = peakDb,
             rmsDb = rmsDb,
             isClipping = clipHoldFrames > 0,

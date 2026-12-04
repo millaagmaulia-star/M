@@ -3,9 +3,9 @@ package com.example
 import com.example.audio.AudiophileDspKernel
 import com.example.model.DspState
 import com.example.player.YouTubePlayerUtils
-import com.example.player.YouTubeTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -15,7 +15,7 @@ import kotlin.math.sin
 class DspKernelUnitTest {
 
     @Test
-    fun dspKernelProcessesStereoBufferWithoutClippingOrNaN() {
+    fun dspKernelProcessesStereoBufferAndProduces28BandTelemetryWithoutClipping() {
         val kernel = AudiophileDspKernel()
         kernel.configure(48000)
         kernel.updateState(
@@ -41,7 +41,7 @@ class DspKernelUnitTest {
             buffer[i * 2 + 1] = sample
         }
 
-        kernel.processStereoFloatBuffer(buffer, frames, applyDitherFor16Bit = false)
+        kernel.processStereoFloatBuffer(buffer, frames, applyDitherFor16Bit = false, forceFullChain = true)
 
         for (sample in buffer) {
             assertFalse("Sample must not be NaN", sample.isNaN())
@@ -49,20 +49,17 @@ class DspKernelUnitTest {
             assertTrue("Limiter must keep sample bounded <= 1.0", abs(sample) <= 1.0f)
         }
 
-        val telemetry = kernel.snapshotTelemetry(24, "Test")
-        assertEquals(32, telemetry.spectrumBands.size)
+        val telemetry = kernel.snapshotTelemetry(24, "Global Mix Session 0")
+        assertEquals(28, telemetry.spectrumBands.size)
+        assertEquals(28, telemetry.peakHoldBands.size)
         assertTrue(telemetry.peakDb <= 0f)
     }
 
     @Test
-    fun youtubeInputParsesWatchShortAndSearchCorrectly() {
-        val watch = YouTubePlayerUtils.parseInput("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-        assertEquals(YouTubeTarget.VideoId("dQw4w9WgXcQ"), watch)
-
-        val shortUrl = YouTubePlayerUtils.parseInput("https://youtu.be/dQw4w9WgXcQ?si=test")
-        assertEquals(YouTubeTarget.VideoId("dQw4w9WgXcQ"), shortUrl)
-
-        val search = YouTubePlayerUtils.parseInput("audiophile jazz flac live")
-        assertEquals(YouTubeTarget.SearchQuery("audiophile jazz flac live"), search)
+    fun youtubeExtractorParsesWatchShortAndShortsUrls() {
+        assertEquals("dQw4w9WgXcQ", YouTubePlayerUtils.extractVideoId("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertEquals("dQw4w9WgXcQ", YouTubePlayerUtils.extractVideoId("https://youtu.be/dQw4w9WgXcQ?si=test"))
+        assertEquals("dQw4w9WgXcQ", YouTubePlayerUtils.extractVideoId("https://www.youtube.com/shorts/dQw4w9WgXcQ"))
+        assertNull(YouTubePlayerUtils.extractVideoId("not a youtube link"))
     }
 }

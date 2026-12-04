@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Manages Media3 ExoPlayer with custom low-latency DspAudioProcessor and safe AudioEffect attachment.
+ * Manages Media3 ExoPlayer with custom low-latency DspAudioProcessor and Global Mix coordination.
  */
 @OptIn(UnstableApi::class)
 class LocalMediaController(
@@ -80,7 +80,6 @@ class LocalMediaController(
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
 
-        // Low-latency audio buffering profile for responsive seek & parameter response
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(4000, 15000, 500, 1000)
             .build()
@@ -106,18 +105,6 @@ class LocalMediaController(
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         _durationMs.value = duration.coerceAtLeast(0L)
-                        if (playbackState == Player.STATE_READY) {
-                            val sid = audioSessionId
-                            if (sid > 0) {
-                                hardwareEffectManager.attachToSession(sid, lastAppliedState)
-                            }
-                        }
-                    }
-
-                    override fun onAudioSessionIdChanged(audioSessionId: Int) {
-                        if (audioSessionId > 0) {
-                            hardwareEffectManager.attachToSession(audioSessionId, lastAppliedState)
-                        }
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
@@ -160,8 +147,8 @@ class LocalMediaController(
 
     fun applyDspState(state: DspState) {
         lastAppliedState = state
-        dspAudioProcessor.updateDspState(state)
         hardwareEffectManager.applyDspState(state)
+        dspAudioProcessor.updateDspState(state, hardwareEffectManager.isGlobalHardwareDspActive)
         applyPlaybackParameters(state)
     }
 

@@ -2,20 +2,18 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Audiophile Dark Glassmorphism Palette
-val StudioAbyss = Color(0xFF05070B)
-val StudioSurface = Color(0xFF0C1018)
-val StudioSurfaceElevated = Color(0xFF141B27)
-val GlassFill = Color(0xB8111723)
-val GlassBorder = Color(0x28FFFFFF)
-val GlassBorderBright = Color(0x4D00E5FF)
+// Studio Gold & Obsidian Palette
+val StudioAbyss = Color(0xFF0A0A0C)
+val StudioCard = Color(0xFF141519)
+val StudioCardElevated = Color(0xFF1C1E24)
+val GoldBorder = Color(0xFF3D321C)
+val LuxuryGold = Color(0xFFD4AF37)
+val GlowingAmber = Color(0xFFFFB300)
+val GoldMuted = Color(0xFF8C732A)
 
-val CyanPrecision = Color(0xFF00E5FF)
-val CyanSoft = Color(0xFF66F0FF)
-val AmberTube = Color(0xFFFFB020)
-val EmeraldHeadroom = Color(0xFF10E88A)
+val EmeraldActive = Color(0xFF1ED760)
 val CrimsonClip = Color(0xFFFF3B5C)
 
-val TextPrimary = Color(0xFFF2F6FC)
-val TextSecondary = Color(0xFF9AA8BE)
-val TextMuted = Color(0xFF64738A)
+val TextPrimary = Color(0xFFF5F2EA)
+val TextSecondary = Color(0xFFB5AE9E)
+val TextMuted = Color(0xFF726D62)

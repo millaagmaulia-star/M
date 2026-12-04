@@ -17,6 +17,7 @@ import com.example.audio.HardwareAudioEffectManager
 import com.example.data.DspPreferencesRepository
 import com.example.model.AudioOutputDeviceInfo
 import com.example.model.AudioTelemetry
+import com.example.model.DspConnectionStatus
 import com.example.model.DspState
 import com.example.model.DspTab
 import com.example.model.EqPreset
@@ -27,7 +28,6 @@ import com.example.model.PlaybackSourceMode
 import com.example.model.ReverbMode
 import com.example.player.LocalMediaController
 import com.example.player.YouTubePlayerUtils
-import com.example.player.YouTubeTarget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +61,9 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
     private val _isPanelVisible = MutableStateFlow(true)
     val isPanelVisible: StateFlow<Boolean> = _isPanelVisible.asStateFlow()
 
+    private val _isSearchBarOpen = MutableStateFlow(false)
+    val isSearchBarOpen: StateFlow<Boolean> = _isSearchBarOpen.asStateFlow()
+
     private val _sourceMode = MutableStateFlow(PlaybackSourceMode.YOUTUBE)
     val sourceMode: StateFlow<PlaybackSourceMode> = _sourceMode.asStateFlow()
 
@@ -69,15 +72,6 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
 
     private val _activeYouTubeVideoId = MutableStateFlow<String?>(null)
     val activeYouTubeVideoId: StateFlow<String?> = _activeYouTubeVideoId.asStateFlow()
-
-    private val _activeYouTubeSearchUrl = MutableStateFlow<String?>(null)
-    val activeYouTubeSearchUrl: StateFlow<String?> = _activeYouTubeSearchUrl.asStateFlow()
-
-    private val _youtubeVideoTitle = MutableStateFlow<String?>(null)
-    val youtubeVideoTitle: StateFlow<String?> = _youtubeVideoTitle.asStateFlow()
-
-    private val _youtubeIsPlaying = MutableStateFlow(false)
-    val youtubeIsPlaying: StateFlow<Boolean> = _youtubeIsPlaying.asStateFlow()
 
     private val _youtubeErrorMessage = MutableStateFlow<String?>(null)
     val youtubeErrorMessage: StateFlow<String?> = _youtubeErrorMessage.asStateFlow()
@@ -99,6 +93,12 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
     )
     val hasRecordAudioPermission: StateFlow<Boolean> = _hasRecordAudioPermission.asStateFlow()
 
+    private val _showVisualizerPermissionDialog = MutableStateFlow(false)
+    val showVisualizerPermissionDialog: StateFlow<Boolean> = _showVisualizerPermissionDialog.asStateFlow()
+
+    private val _showStandbyHelpDialog = MutableStateFlow(false)
+    val showStandbyHelpDialog: StateFlow<Boolean> = _showStandbyHelpDialog.asStateFlow()
+
     private val _customPresetSavedBanner = MutableStateFlow<String?>(null)
     val customPresetSavedBanner: StateFlow<String?> = _customPresetSavedBanner.asStateFlow()
 
@@ -111,35 +111,50 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
         _sourceMode,
         dspAudioProcessor.telemetry,
         hardwareEffectManager.visualizerBands,
+        hardwareEffectManager.visualizerPeakHold,
         hardwareEffectManager.visualizerPeakDb,
+        hardwareEffectManager.connectionStatus,
+        hardwareEffectManager.standbyHint,
         hardwareEffectManager.activeEngineLabel,
-        _dspState
+        _dspState,
+        _hasRecordAudioPermission
     ) { arr ->
         val mode = arr[0] as PlaybackSourceMode
         val processorTelemetry = arr[1] as AudioTelemetry
         @Suppress("UNCHECKED_CAST")
         val visBands = arr[2] as List<Float>
-        val visPeakDb = arr[3] as Float
-        val hwLabel = arr[4] as String
-        val state = arr[5] as DspState
+        @Suppress("UNCHECKED_CAST")
+        val visPeakHold = arr[3] as List<Float>
+        val visPeakDb = arr[4] as Float
+        val connStatus = arr[5] as DspConnectionStatus
+        val standbyHint = arr[6] as String?
+        val hwLabel = arr[7] as String
+        val state = arr[8] as DspState
+        val hasPerm = arr[9] as Boolean
 
-        if (mode == PlaybackSourceMode.LOCAL_MEDIA) {
+        if (mode == PlaybackSourceMode.LOCAL_MEDIA && !hasPerm) {
+            // Use Media3 processor FFT when Visualizer(0) permission isn't granted yet
             processorTelemetry.copy(
                 sampleRateHz = if (state.hiResResampling) 96000 else processorTelemetry.sampleRateHz,
                 bitDepth = if (state.hiResResampling) 24 else processorTelemetry.bitDepth,
-                dspBackendLabel = if (state.isBypassed) "BYPASSED (Bit-Perfect)" else "${processorTelemetry.dspBackendLabel} + $hwLabel"
+                dspBackendLabel = hwLabel,
+                connectionStatus = connStatus,
+                standbyHint = standbyHint
             )
         } else {
             val peak = visPeakDb.coerceIn(-60f, 0f)
             AudioTelemetry(
                 spectrumBands = visBands,
+                peakHoldBands = visPeakHold,
                 peakDb = peak,
                 rmsDb = (peak - 6f).coerceIn(-60f, 0f),
-                isClipping = peak >= -0.4f,
-                gainReductionDb = 0f,
+                isClipping = peak >= -0.35f,
+                gainReductionDb = if (mode == PlaybackSourceMode.LOCAL_MEDIA) processorTelemetry.gainReductionDb else 0f,
                 sampleRateHz = if (state.hiResResampling) 96000 else 48000,
                 bitDepth = if (state.hiResResampling) 24 else 16,
-                dspBackendLabel = if (state.isBypassed) "BYPASSED" else "WebAudio + $hwLabel"
+                dspBackendLabel = hwLabel,
+                connectionStatus = connStatus,
+                standbyHint = standbyHint
             )
         }
     }.stateIn(
@@ -154,10 +169,14 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val savedState = prefsRepo.dspStateFlow.first()
             _dspState.value = savedState
+            hardwareEffectManager.attachToGlobalMix(savedState)
             localMediaController.applyDspState(savedState)
             val lastInput = prefsRepo.lastYoutubeInputFlow.first()
             if (lastInput.isNotBlank()) {
                 _youtubeInputText.value = lastInput
+                YouTubePlayerUtils.extractVideoId(lastInput)?.let { id ->
+                    _activeYouTubeVideoId.value = id
+                }
             }
         }
         refreshOutputDevices()
@@ -169,10 +188,32 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
         _outputDevices.value = hardwareEffectManager.getAvailableOutputDevices()
     }
 
+    fun retryGlobalMixAttachment() {
+        hardwareEffectManager.attachToGlobalMix(_dspState.value)
+        localMediaController.applyDspState(_dspState.value)
+    }
+
+    fun requestShowVisualizerPermissionDialog() {
+        _showVisualizerPermissionDialog.value = true
+    }
+
+    fun dismissVisualizerPermissionDialog() {
+        _showVisualizerPermissionDialog.value = false
+    }
+
+    fun openStandbyHelpDialog() {
+        _showStandbyHelpDialog.value = true
+    }
+
+    fun dismissStandbyHelpDialog() {
+        _showStandbyHelpDialog.value = false
+    }
+
     fun onRecordAudioPermissionResult(granted: Boolean) {
         _hasRecordAudioPermission.value = granted
+        _showVisualizerPermissionDialog.value = false
         if (granted) {
-            hardwareEffectManager.attachVisualizerIfPermitted()
+            hardwareEffectManager.attachVisualizerGlobal()
         }
     }
 
@@ -188,54 +229,33 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
         _isPanelVisible.value = visible
     }
 
+    fun toggleSearchBar() {
+        _isSearchBarOpen.value = !_isSearchBarOpen.value
+    }
+
+    fun closeSearchBar() {
+        _isSearchBarOpen.value = false
+    }
+
     fun updateYoutubeInputText(text: String) {
         _youtubeInputText.value = text
     }
 
-    fun submitYoutubeQueryOrUrl(raw: String = _youtubeInputText.value) {
-        val target = YouTubePlayerUtils.parseInput(raw) ?: return
+    fun submitYoutubeLink(raw: String = _youtubeInputText.value) {
+        val videoId = YouTubePlayerUtils.extractVideoId(raw)
+        if (videoId == null) {
+            _youtubeErrorMessage.value = "Masukkan link YouTube yang valid (youtu.be/, youtube.com/watch?v=, atau shorts/)."
+            return
+        }
+
         _youtubeErrorMessage.value = null
         localMediaController.pause()
         _sourceMode.value = PlaybackSourceMode.YOUTUBE
+        _activeYouTubeVideoId.value = videoId
+        _isSearchBarOpen.value = false
 
         viewModelScope.launch {
             prefsRepo.saveLastYoutubeInput(raw.trim())
-        }
-
-        when (target) {
-            is YouTubeTarget.VideoId -> {
-                _activeYouTubeSearchUrl.value = null
-                _activeYouTubeVideoId.value = target.id
-            }
-            is YouTubeTarget.SearchQuery -> {
-                _activeYouTubeVideoId.value = null
-                _activeYouTubeSearchUrl.value = YouTubePlayerUtils.buildSearchUrl(target.query)
-            }
-        }
-    }
-
-    fun onYouTubeVideoSelectedFromBrowser(videoId: String) {
-        _activeYouTubeSearchUrl.value = null
-        _activeYouTubeVideoId.value = videoId
-        _youtubeErrorMessage.value = null
-    }
-
-    fun onYouTubeTitleUpdated(title: String) {
-        _youtubeVideoTitle.value = title
-    }
-
-    fun onYouTubePlaybackStateChanged(ytState: Int) {
-        // YT.PlayerState.PLAYING == 1
-        _youtubeIsPlaying.value = (ytState == 1)
-    }
-
-    fun onYouTubeError(code: Int) {
-        _youtubeErrorMessage.value = when (code) {
-            2 -> "Invalid YouTube video ID."
-            5 -> "HTML5 player error on this stream."
-            100 -> "Video unavailable or private."
-            101, 150, 153 -> "Video owner restricted embedded playback."
-            else -> "YouTube playback error ($code)."
         }
     }
 
@@ -254,8 +274,7 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
         val isVideo = mime.startsWith("video/") || title.endsWith(".mp4", ignoreCase = true)
 
         _activeYouTubeVideoId.value = null
-        _activeYouTubeSearchUrl.value = null
-        _youtubeIsPlaying.value = false
+        _youtubeErrorMessage.value = null
         _sourceMode.value = PlaybackSourceMode.LOCAL_MEDIA
         _localMediaItem.value = LocalMediaItem(
             uri = uri,
@@ -273,8 +292,6 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
     fun seekLocalTo(positionMs: Long) {
         localMediaController.seekTo(positionMs)
     }
-
-    // --- DSP State Mutations with Instant Audio Apply + Debounced DataStore Persist ---
 
     private fun updateDsp(transform: (DspState) -> DspState) {
         val updated = transform(_dspState.value)
@@ -320,7 +337,7 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefsRepo.saveCustomPresetBands(currentBands)
             updateDsp { it.copy(activePreset = EqPreset.CUSTOM) }
-            _customPresetSavedBanner.value = "Custom EQ preset saved"
+            _customPresetSavedBanner.value = "Preset Custom tersimpan"
             delay(2200L)
             _customPresetSavedBanner.value = null
         }
@@ -357,11 +374,11 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
 
     fun exportCurrentLocalMedia(destinationUri: Uri) {
         val item = _localMediaItem.value ?: run {
-            _exportStatus.value = ExportStatus.Error("Load a local audio/video file first to export.")
+            _exportStatus.value = ExportStatus.Error("Pilih file musik lokal terlebih dahulu untuk ekspor.")
             return
         }
         viewModelScope.launch {
-            _exportStatus.value = ExportStatus.Exporting(0.02f, "Starting Hi-Res DSP render...")
+            _exportStatus.value = ExportStatus.Exporting(0.02f, "Memulai mastering 24-bit...")
             val result = exportEngine.exportProcessedWav(
                 sourceUri = item.uri,
                 outputUri = destinationUri,
@@ -371,13 +388,15 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
             }
             _exportStatus.value = result.fold(
                 onSuccess = { ExportStatus.Success(it) },
-                onFailure = { ExportStatus.Error(it.localizedMessage ?: "Export failed") }
+                onFailure = { ExportStatus.Error(it.localizedMessage ?: "Ekspor gagal") }
             )
         }
     }
 
-    fun clearExportStatus() {
-        _exportStatus.value = ExportStatus.Idle
+    override fun onCleared() {
+        super.onCleared()
+        localMediaController.release()
+        hardwareEffectManager.release()
     }
 
     private fun queryDisplayName(uri: Uri): String? {
@@ -397,11 +416,5 @@ class RspMusicViewModel(application: Application) : AndroidViewModel(application
         } catch (_: Throwable) {
             null
         }
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        localMediaController.release()
-        hardwareEffectManager.release()
     }
 }

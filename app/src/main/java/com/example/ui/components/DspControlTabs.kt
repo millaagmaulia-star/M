@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -74,18 +77,27 @@ import com.example.model.EqPreset
 import com.example.model.ExportStatus
 import com.example.model.OutputRoute
 import com.example.model.ReverbMode
-import com.example.ui.theme.AmberTube
 import com.example.ui.theme.CrimsonClip
-import com.example.ui.theme.CyanPrecision
-import com.example.ui.theme.EmeraldHeadroom
+import com.example.ui.theme.EmeraldActive
+import com.example.ui.theme.GlowingAmber
+import com.example.ui.theme.GoldBorder
+import com.example.ui.theme.LuxuryGold
 import com.example.ui.theme.StudioAbyss
-import com.example.ui.theme.StudioSurfaceElevated
+import com.example.ui.theme.StudioCard
+import com.example.ui.theme.StudioCardElevated
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.RspMusicViewModel
 import kotlinx.coroutines.launch
 
+/**
+ * Clean 4-Tab Studio Gold & Obsidian DSP Console:
+ * 1. SUB & BASS
+ * 2. EQUALIZER
+ * 3. PRO DSP
+ * 4. OUTPUT & TIME
+ */
 @Composable
 fun DspControlTabs(
     dspState: DspState,
@@ -96,6 +108,7 @@ fun DspControlTabs(
     hasLocalMediaLoaded: Boolean,
     customPresetBanner: String?,
     viewModel: RspMusicViewModel,
+    onPickLocalMedia: () -> Unit,
     onTriggerExport: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -118,7 +131,7 @@ fun DspControlTabs(
         ScrollableTabRow(
             selectedTabIndex = pagerState.currentPage,
             containerColor = Color.Transparent,
-            contentColor = CyanPrecision,
+            contentColor = LuxuryGold,
             edgePadding = 4.dp,
             divider = {},
             indicator = { tabPositions ->
@@ -126,7 +139,7 @@ fun DspControlTabs(
                     TabRowDefaults.SecondaryIndicator(
                         modifier = Modifier.tabIndicatorOffset(tabPositions[pagerState.currentPage]),
                         height = 2.5.dp,
-                        color = CyanPrecision
+                        color = LuxuryGold
                     )
                 }
             }
@@ -143,7 +156,7 @@ fun DspControlTabs(
                         Text(
                             text = tab.title,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (isSelected) CyanPrecision else TextSecondary
+                            color = if (isSelected) LuxuryGold else TextSecondary
                         )
                     }
                 )
@@ -160,17 +173,16 @@ fun DspControlTabs(
             pageSpacing = 12.dp
         ) { page ->
             when (tabs[page]) {
-                DspTab.SUB_BASS -> SubBassPrecisionTab(dspState, viewModel)
-                DspTab.EQUALIZER -> InteractiveEqualizerTab(dspState, customPresetBanner, viewModel)
-                DspTab.DYNAMICS -> DynamicsMultibandTab(dspState, telemetry, viewModel)
-                DspTab.SPATIAL -> SpatialAcousticsTab(dspState, viewModel)
-                DspTab.TIME_PITCH -> TimePhasePitchTab(dspState, viewModel)
-                DspTab.OUTPUT_DAC -> OutputDacExportTab(
+                DspTab.SUB_BASS -> SubBassTab(dspState, viewModel)
+                DspTab.EQUALIZER -> EqualizerTab(dspState, customPresetBanner, viewModel)
+                DspTab.PRO_DSP -> ProDspTab(dspState, telemetry, viewModel)
+                DspTab.OUTPUT_TIME -> OutputAndTimeTab(
                     dspState = dspState,
                     outputDevices = outputDevices,
                     exportStatus = exportStatus,
                     hasLocalMediaLoaded = hasLocalMediaLoaded,
                     viewModel = viewModel,
+                    onPickLocalMedia = onPickLocalMedia,
                     onTriggerExport = onTriggerExport
                 )
             }
@@ -179,7 +191,7 @@ fun DspControlTabs(
 }
 
 @Composable
-private fun SubBassPrecisionTab(
+private fun SubBassTab(
     state: DspState,
     viewModel: RspMusicViewModel
 ) {
@@ -189,68 +201,120 @@ private fun SubBassPrecisionTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Master DSP Bypass Switch Card (ON/OFF)
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            accentHighlight = !state.isBypassed
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = viewModel::toggleBypass)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .testTag("master_bypass_switch"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PowerSettingsNew,
+                        contentDescription = "DSP Bypass",
+                        tint = if (state.isBypassed) TextMuted else LuxuryGold,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column {
+                        Text(
+                            text = if (state.isBypassed) "Master Bypass: BYPASSED" else "Master DSP Engine: ACTIVE",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (state.isBypassed) TextMuted else LuxuryGold
+                        )
+                        Text(
+                            text = "Sakelar utama ON/OFF pemrosesan audio real-time",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+                Switch(
+                    checked = !state.isBypassed,
+                    onCheckedChange = { viewModel.toggleBypass() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = StudioAbyss,
+                        checkedTrackColor = LuxuryGold,
+                        uncheckedThumbColor = TextMuted,
+                        uncheckedTrackColor = StudioCardElevated
+                    )
+                )
+            }
+        }
+
+        // 2 Large Metallic Rotary Knobs: Sub-Bass Boost (20-80Hz) & Punch Bass
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(vertical = 14.dp, horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                RotaryKnob(
+                    label = "Sub-Bass 20-80Hz",
+                    value = state.subBassBoostDb,
+                    valueRange = 0f..12f,
+                    unitSuffix = "dB",
+                    accentColor = GlowingAmber,
+                    defaultValue = 3.0f,
+                    onValueChange = viewModel::setSubBassBoost,
+                    testTag = "knob_sub_bass_boost"
+                )
                 RotaryKnob(
                     label = "Punch Bass",
                     value = state.punchBassDb,
                     valueRange = -6f..12f,
                     unitSuffix = "dB",
-                    accentColor = AmberTube,
-                    defaultValue = 1.5f,
+                    accentColor = LuxuryGold,
+                    defaultValue = 2.0f,
                     onValueChange = viewModel::setPunchBass,
                     testTag = "knob_punch_bass"
-                )
-                RotaryKnob(
-                    label = "Vocal & Treble Clarity",
-                    value = state.vocalTrebleClarityDb,
-                    valueRange = -6f..12f,
-                    unitSuffix = "dB",
-                    accentColor = CyanPrecision,
-                    defaultValue = 2.2f,
-                    onValueChange = viewModel::setVocalTrebleClarity,
-                    testTag = "knob_vocal_clarity"
                 )
             }
         }
 
+        // Treble Clarity & Low-Pass Crossover Sliders
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                DspLabeledSlider(
-                    title = "Sub-Bass Boost (20Hz - 80Hz)",
-                    valueLabel = "+${String.format("%.1f", state.subBassBoostDb)} dB",
-                    value = state.subBassBoostDb,
-                    valueRange = 0f..12f,
-                    accentColor = AmberTube,
-                    onValueChange = viewModel::setSubBassBoost,
-                    testTag = "slider_sub_bass_boost"
+                GoldSlider(
+                    title = "Treble Clarity",
+                    valueLabel = "${if (state.vocalTrebleClarityDb >= 0) "+" else ""}${String.format("%.1f", state.vocalTrebleClarityDb)} dB",
+                    value = state.vocalTrebleClarityDb,
+                    valueRange = -6f..12f,
+                    accentColor = LuxuryGold,
+                    onValueChange = viewModel::setVocalTrebleClarity,
+                    testTag = "slider_treble_clarity"
                 )
-                DspLabeledSlider(
-                    title = "Sub-Harmonic Synthesizer",
-                    valueLabel = "${(state.subHarmonicSynth * 100).toInt()}%",
-                    value = state.subHarmonicSynth,
-                    valueRange = 0f..1f,
-                    accentColor = AmberTube,
-                    onValueChange = viewModel::setSubHarmonicSynth,
-                    testTag = "slider_sub_harmonic"
-                )
-                DspLabeledSlider(
+                GoldSlider(
                     title = "Low-Pass Crossover",
                     valueLabel = "${state.lowPassCrossoverHz.toInt()} Hz",
                     value = state.lowPassCrossoverHz,
                     valueRange = 50f..200f,
-                    accentColor = CyanPrecision,
+                    accentColor = GlowingAmber,
                     onValueChange = viewModel::setLowPassCrossover,
                     testTag = "slider_low_pass_crossover"
+                )
+                GoldSlider(
+                    title = "Sub-Harmonic Synthesizer",
+                    valueLabel = "${(state.subHarmonicSynth * 100).toInt()}%",
+                    value = state.subHarmonicSynth,
+                    valueRange = 0f..1f,
+                    accentColor = GlowingAmber,
+                    onValueChange = viewModel::setSubHarmonicSynth,
+                    testTag = "slider_sub_harmonic"
                 )
             }
         }
@@ -258,7 +322,7 @@ private fun SubBassPrecisionTab(
 }
 
 @Composable
-private fun InteractiveEqualizerTab(
+private fun EqualizerTab(
     state: DspState,
     customPresetBanner: String?,
     viewModel: RspMusicViewModel
@@ -269,7 +333,7 @@ private fun InteractiveEqualizerTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Quick Presets Row
+        // Preset Chips Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -289,10 +353,16 @@ private fun InteractiveEqualizerTab(
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = CyanPrecision.copy(alpha = 0.22f),
-                        selectedLabelColor = CyanPrecision,
-                        containerColor = StudioSurfaceElevated.copy(alpha = 0.7f),
+                        selectedContainerColor = LuxuryGold.copy(alpha = 0.24f),
+                        selectedLabelColor = LuxuryGold,
+                        containerColor = StudioCard,
                         labelColor = TextSecondary
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = GoldBorder,
+                        selectedBorderColor = LuxuryGold
                     ),
                     modifier = Modifier.testTag("preset_${preset.name.lowercase()}")
                 )
@@ -308,10 +378,10 @@ private fun InteractiveEqualizerTab(
                     imageVector = Icons.Rounded.BookmarkAdd,
                     contentDescription = "Save Custom EQ Preset",
                     modifier = Modifier.size(16.dp),
-                    tint = AmberTube
+                    tint = GlowingAmber
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Save", style = MaterialTheme.typography.labelMedium, color = AmberTube)
+                Text("Save", style = MaterialTheme.typography.labelMedium, color = GlowingAmber)
             }
         }
 
@@ -319,25 +389,50 @@ private fun InteractiveEqualizerTab(
             Text(
                 text = customPresetBanner,
                 style = MaterialTheme.typography.labelMedium,
-                color = EmeraldHeadroom
+                color = EmeraldActive
             )
         }
 
-        // Interactive EQ Response Curve
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = "Sentuh & geser kurva atau fader 10-Band (31Hz - 16kHz)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Directly Touch-Interactive Parametric/Graphic EQ Curve Canvas
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(74.dp)
+                        .height(86.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(StudioAbyss.copy(alpha = 0.75f))
+                        .background(StudioAbyss.copy(alpha = 0.85f))
+                        .border(1.dp, GoldBorder.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        .pointerInput(Unit) {
+                            detectTapGestures { offset ->
+                                val band = ((offset.x / size.width.coerceAtLeast(1)) * 10f).toInt().coerceIn(0, 9)
+                                val db = (12f - (offset.y / size.height.coerceAtLeast(1)) * 24f).coerceIn(-12f, 12f)
+                                viewModel.setEqBand(band, db)
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val pos = change.position
+                                val band = ((pos.x / size.width.coerceAtLeast(1)) * 10f).toInt().coerceIn(0, 9)
+                                val db = (12f - (pos.y / size.height.coerceAtLeast(1)) * 24f).coerceIn(-12f, 12f)
+                                viewModel.setEqBand(band, db)
+                            }
+                        }
                         .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .testTag("interactive_eq_curve")
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val midY = size.height / 2f
                         drawLine(
-                            color = Color.White.copy(alpha = 0.16f),
+                            color = GoldBorder.copy(alpha = 0.65f),
                             start = Offset(0f, midY),
                             end = Offset(size.width, midY),
                             strokeWidth = 1.dp.toPx()
@@ -366,16 +461,16 @@ private fun InteractiveEqualizerTab(
                         drawPath(
                             path = fillPath,
                             brush = Brush.verticalGradient(
-                                listOf(CyanPrecision.copy(alpha = 0.28f), Color.Transparent)
+                                listOf(LuxuryGold.copy(alpha = 0.34f), Color.Transparent)
                             )
                         )
                         drawPath(
                             path = curvePath,
-                            color = CyanPrecision,
+                            color = LuxuryGold,
                             style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
                         )
                         points.forEach { pt ->
-                            drawCircle(color = AmberTube, radius = 3.5.dp.toPx(), center = pt)
+                            drawCircle(color = GlowingAmber, radius = 4.dp.toPx(), center = pt)
                         }
                     }
                 }
@@ -386,7 +481,7 @@ private fun InteractiveEqualizerTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(168.dp),
+                        .height(166.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     DspState.EQ_LABELS.forEachIndexed { idx, freqLabel ->
@@ -421,7 +516,7 @@ private fun VerticalEqFader(
         Text(
             text = "${if (gainDb >= 0) "+" else ""}${gainDb.toInt()}",
             style = MaterialTheme.typography.labelSmall,
-            color = if (kotlin.math.abs(gainDb) > 0.3f) CyanPrecision else TextMuted
+            color = if (kotlin.math.abs(gainDb) > 0.3f) GlowingAmber else TextMuted
         )
         Box(
             modifier = Modifier
@@ -441,7 +536,7 @@ private fun VerticalEqFader(
                 val cx = size.width / 2f
                 val trackH = size.height
                 drawLine(
-                    color = Color.White.copy(alpha = 0.14f),
+                    color = GoldBorder.copy(alpha = 0.65f),
                     start = Offset(cx, 0f),
                     end = Offset(cx, trackH),
                     strokeWidth = 3.dp.toPx(),
@@ -451,7 +546,7 @@ private fun VerticalEqFader(
                 val thumbY = norm * trackH
                 val midY = trackH / 2f
                 drawLine(
-                    color = CyanPrecision,
+                    color = LuxuryGold,
                     start = Offset(cx, midY),
                     end = Offset(cx, thumbY),
                     strokeWidth = 3.dp.toPx(),
@@ -463,7 +558,7 @@ private fun VerticalEqFader(
                     center = Offset(cx, thumbY)
                 )
                 drawCircle(
-                    color = CyanPrecision,
+                    color = GlowingAmber,
                     radius = 3.dp.toPx(),
                     center = Offset(cx, thumbY)
                 )
@@ -479,7 +574,7 @@ private fun VerticalEqFader(
 }
 
 @Composable
-private fun DynamicsMultibandTab(
+private fun ProDspTab(
     state: DspState,
     telemetry: AudioTelemetry,
     viewModel: RspMusicViewModel
@@ -490,6 +585,7 @@ private fun DynamicsMultibandTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Multi-Band Compressor + Limiter + Auto-Gain
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -501,65 +597,52 @@ private fun DynamicsMultibandTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "3-Band Multi-Band Compressor",
+                        text = "Multi-Band Compressor (3-Band)",
                         style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary
+                        color = LuxuryGold
                     )
                     Switch(
                         checked = state.multibandEnabled,
                         onCheckedChange = viewModel::setMultibandEnabled,
-                        colors = SwitchDefaults.colors(checkedThumbColor = StudioAbyss, checkedTrackColor = CyanPrecision),
+                        colors = SwitchDefaults.colors(checkedThumbColor = StudioAbyss, checkedTrackColor = LuxuryGold),
                         modifier = Modifier.testTag("switch_multiband")
                     )
                 }
-                DspLabeledSlider(
+                GoldSlider(
                     title = "Low Band (<200 Hz)",
                     valueLabel = "+${String.format("%.1f", state.compLowDb)} dB",
                     value = state.compLowDb,
                     valueRange = 0f..12f,
-                    accentColor = AmberTube,
+                    accentColor = GlowingAmber,
                     onValueChange = viewModel::setCompLow,
                     testTag = "slider_comp_low"
                 )
-                DspLabeledSlider(
+                GoldSlider(
                     title = "Mid Band (200Hz - 3.5kHz)",
                     valueLabel = "+${String.format("%.1f", state.compMidDb)} dB",
                     value = state.compMidDb,
                     valueRange = 0f..12f,
-                    accentColor = CyanPrecision,
+                    accentColor = LuxuryGold,
                     onValueChange = viewModel::setCompMid,
                     testTag = "slider_comp_mid"
                 )
-                DspLabeledSlider(
+                GoldSlider(
                     title = "High Band (>3.5 kHz)",
                     valueLabel = "+${String.format("%.1f", state.compHighDb)} dB",
                     value = state.compHighDb,
                     valueRange = 0f..12f,
-                    accentColor = EmeraldHeadroom,
+                    accentColor = LuxuryGold,
                     onValueChange = viewModel::setCompHigh,
                     testTag = "slider_comp_high"
                 )
-            }
-        }
-
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DspLabeledSlider(
-                    title = "Anti-Clipping Limiter Ceiling",
+                GoldSlider(
+                    title = "Precision Limiter Anti-Clipping",
                     valueLabel = "${String.format("%.1f", state.limiterCeilingDb)} dBFS",
                     value = state.limiterCeilingDb,
                     valueRange = -6f..-0.1f,
                     accentColor = CrimsonClip,
                     onValueChange = viewModel::setLimiterCeiling,
                     testTag = "slider_limiter"
-                )
-                Text(
-                    text = "Gain Reduction: ${String.format("%.1f", telemetry.gainReductionDb)} dB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AmberTube
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -568,43 +651,31 @@ private fun DynamicsMultibandTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Auto-Gain / Loudness Normalizer",
+                            text = "Auto-Gain Normalizer",
                             style = MaterialTheme.typography.titleSmall,
                             color = TextPrimary
                         )
                         Text(
-                            text = "Target -14 LUFS clean dynamic headroom",
+                            text = "GR: ${String.format("%.1f", telemetry.gainReductionDb)} dB • -14 LUFS",
                             style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
+                            color = TextSecondary
                         )
                     }
                     Switch(
                         checked = state.autoGainEnabled,
                         onCheckedChange = viewModel::setAutoGainEnabled,
-                        colors = SwitchDefaults.colors(checkedThumbColor = StudioAbyss, checkedTrackColor = EmeraldHeadroom),
+                        colors = SwitchDefaults.colors(checkedThumbColor = StudioAbyss, checkedTrackColor = EmeraldActive),
                         modifier = Modifier.testTag("switch_autogain")
                     )
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun SpatialAcousticsTab(
-    state: DspState,
-    viewModel: RspMusicViewModel
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+        // Spatial: Stereo Widener, Crossfeed Headphone & Reverb
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -612,50 +683,56 @@ private fun SpatialAcousticsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Acoustic Reverb Space",
+                        text = "Spatial & Headphone Acoustics",
                         style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary
+                        color = LuxuryGold
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ReverbMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = state.reverbMode == mode,
                                 onClick = { viewModel.setReverbMode(mode) },
-                                label = { Text(mode.displayName, style = MaterialTheme.typography.labelMedium) },
+                                label = { Text(mode.displayName, style = MaterialTheme.typography.labelSmall) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CyanPrecision.copy(alpha = 0.22f),
-                                    selectedLabelColor = CyanPrecision
+                                    selectedContainerColor = LuxuryGold.copy(alpha = 0.24f),
+                                    selectedLabelColor = LuxuryGold
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = state.reverbMode == mode,
+                                    borderColor = GoldBorder,
+                                    selectedBorderColor = LuxuryGold
                                 )
                             )
                         }
                     }
                 }
-                DspLabeledSlider(
-                    title = "Reverb Mix",
-                    valueLabel = "${(state.reverbAmount * 100).toInt()}%",
-                    value = state.reverbAmount,
-                    valueRange = 0f..1f,
-                    accentColor = CyanPrecision,
-                    onValueChange = viewModel::setReverbAmount,
-                    testTag = "slider_reverb"
-                )
-                DspLabeledSlider(
-                    title = "Stereo Widener (M/S Matrix)",
+                GoldSlider(
+                    title = "Stereo Widener (M/S)",
                     valueLabel = "${(state.stereoWidth * 100).toInt()}%",
                     value = state.stereoWidth,
                     valueRange = 0.5f..2.0f,
-                    accentColor = AmberTube,
+                    accentColor = LuxuryGold,
                     onValueChange = viewModel::setStereoWidth,
                     testTag = "slider_stereo_width"
                 )
-                DspLabeledSlider(
-                    title = "Headphone Crossfeed (Studio Natural)",
+                GoldSlider(
+                    title = "Headphone Crossfeed",
                     valueLabel = "${(state.crossfeedAmount * 100).toInt()}%",
                     value = state.crossfeedAmount,
                     valueRange = 0f..1f,
-                    accentColor = EmeraldHeadroom,
+                    accentColor = GlowingAmber,
                     onValueChange = viewModel::setCrossfeedAmount,
                     testTag = "slider_crossfeed"
+                )
+                GoldSlider(
+                    title = "Reverb Halus (${state.reverbMode.displayName})",
+                    valueLabel = "${(state.reverbAmount * 100).toInt()}%",
+                    value = state.reverbAmount,
+                    valueRange = 0f..1f,
+                    accentColor = LuxuryGold,
+                    onValueChange = viewModel::setReverbAmount,
+                    testTag = "slider_reverb"
                 )
             }
         }
@@ -663,9 +740,14 @@ private fun SpatialAcousticsTab(
 }
 
 @Composable
-private fun TimePhasePitchTab(
-    state: DspState,
-    viewModel: RspMusicViewModel
+private fun OutputAndTimeTab(
+    dspState: DspState,
+    outputDevices: List<AudioOutputDeviceInfo>,
+    exportStatus: ExportStatus,
+    hasLocalMediaLoaded: Boolean,
+    viewModel: RspMusicViewModel,
+    onPickLocalMedia: () -> Unit,
+    onTriggerExport: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -673,33 +755,136 @@ private fun TimePhasePitchTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Prominent Local Media File Picker Button
+        Button(
+            onClick = onPickLocalMedia,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("pick_local_music_button"),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = LuxuryGold,
+                contentColor = StudioAbyss
+            )
+        ) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Pilih File Musik Lokal (FLAC / WAV / MP3 / MP4)", style = MaterialTheme.typography.titleSmall)
+        }
+
+        // Output Routing & DAC
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Time Alignment & Phase Calibration",
+                    text = "Jalur Output Audio",
                     style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary
+                    color = LuxuryGold
                 )
-                val cmL = state.delayLeftMs * 34.3f
-                val cmR = state.delayRightMs * 34.3f
-                DspLabeledSlider(
-                    title = "Left Channel Delay",
-                    valueLabel = "${String.format("%.1f", state.delayLeftMs)} ms (${cmL.toInt()} cm)",
-                    value = state.delayLeftMs,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutputRoute.entries.forEach { route ->
+                        val icon = when (route) {
+                            OutputRoute.AUTO -> Icons.Rounded.Headphones
+                            OutputRoute.SPEAKER -> Icons.Rounded.Speaker
+                            OutputRoute.WIRED_USB_DAC -> Icons.Rounded.Usb
+                            OutputRoute.BLUETOOTH -> Icons.Rounded.BluetoothAudio
+                        }
+                        val selected = dspState.outputRoute == route
+                        FilterChip(
+                            selected = selected,
+                            onClick = { viewModel.setOutputRoute(route) },
+                            leadingIcon = {
+                                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                            },
+                            label = { Text(route.displayName, style = MaterialTheme.typography.labelMedium) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = LuxuryGold.copy(alpha = 0.24f),
+                                selectedLabelColor = LuxuryGold,
+                                selectedLeadingIconColor = LuxuryGold
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = GoldBorder,
+                                selectedBorderColor = LuxuryGold
+                            ),
+                            modifier = Modifier.testTag("route_${route.name.lowercase()}")
+                        )
+                    }
+                }
+                if (outputDevices.isNotEmpty()) {
+                    Text(
+                        text = "Terdeteksi: " + outputDevices.joinToString(" • ") { "${it.name} (${it.typeDescription})" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+
+        // Time Alignment Delay (ms/cm), Phase Flip (0°/180°), Pitch & Tempo
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Time Alignment, Phase & Pitch",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = LuxuryGold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(GoldBorder.copy(alpha = 0.4f))
+                            .clickable {
+                                viewModel.setPitchSemitones(0f)
+                                viewModel.setTempoMultiplier(1f)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Reset Pitch & Tempo",
+                            tint = GlowingAmber,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Reset", style = MaterialTheme.typography.labelSmall, color = GlowingAmber)
+                    }
+                }
+
+                val cmL = dspState.delayLeftMs * 34.3f
+                val cmR = dspState.delayRightMs * 34.3f
+                GoldSlider(
+                    title = "Delay Kiri",
+                    valueLabel = "${String.format("%.1f", dspState.delayLeftMs)} ms (${cmL.toInt()} cm)",
+                    value = dspState.delayLeftMs,
                     valueRange = 0f..20f,
-                    accentColor = CyanPrecision,
+                    accentColor = LuxuryGold,
                     onValueChange = viewModel::setDelayLeftMs,
                     testTag = "slider_delay_left"
                 )
-                DspLabeledSlider(
-                    title = "Right Channel Delay",
-                    valueLabel = "${String.format("%.1f", state.delayRightMs)} ms (${cmR.toInt()} cm)",
-                    value = state.delayRightMs,
+                GoldSlider(
+                    title = "Delay Kanan",
+                    valueLabel = "${String.format("%.1f", dspState.delayRightMs)} ms (${cmR.toInt()} cm)",
+                    value = dspState.delayRightMs,
                     valueRange = 0f..20f,
-                    accentColor = CyanPrecision,
+                    accentColor = LuxuryGold,
                     onValueChange = viewModel::setDelayRightMs,
                     testTag = "slider_delay_right"
                 )
@@ -716,8 +901,8 @@ private fun TimePhasePitchTab(
                             .testTag("phase_left_button")
                     ) {
                         Text(
-                            text = if (state.phaseFlipLeft) "L Phase: 180°" else "L Phase: 0°",
-                            color = if (state.phaseFlipLeft) AmberTube else TextPrimary,
+                            text = if (dspState.phaseFlipLeft) "Phase L: 180°" else "Phase L: 0°",
+                            color = if (dspState.phaseFlipLeft) GlowingAmber else TextPrimary,
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
@@ -729,274 +914,76 @@ private fun TimePhasePitchTab(
                             .testTag("phase_right_button")
                     ) {
                         Text(
-                            text = if (state.phaseFlipRight) "R Phase: 180°" else "R Phase: 0°",
-                            color = if (state.phaseFlipRight) AmberTube else TextPrimary,
+                            text = if (dspState.phaseFlipRight) "Phase R: 180°" else "Phase R: 0°",
+                            color = if (dspState.phaseFlipRight) GlowingAmber else TextPrimary,
                             style = MaterialTheme.typography.labelMedium
                         )
                     }
                 }
-            }
-        }
 
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Pitch (Key) & Tempo Control",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .clickable {
-                                viewModel.setPitchSemitones(0f)
-                                viewModel.setTempoMultiplier(1f)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Reset Pitch & Tempo",
-                            tint = CyanPrecision,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reset", style = MaterialTheme.typography.labelSmall, color = CyanPrecision)
-                    }
-                }
-                DspLabeledSlider(
-                    title = "Pitch Shift (Key Changer)",
-                    valueLabel = "${if (state.pitchSemitones >= 0) "+" else ""}${String.format("%.1f", state.pitchSemitones)} st",
-                    value = state.pitchSemitones,
+                GoldSlider(
+                    title = "Pitch (Key Changer)",
+                    valueLabel = "${if (dspState.pitchSemitones >= 0) "+" else ""}${String.format("%.1f", dspState.pitchSemitones)} st",
+                    value = dspState.pitchSemitones,
                     valueRange = -12f..12f,
-                    accentColor = AmberTube,
+                    accentColor = GlowingAmber,
                     onValueChange = viewModel::setPitchSemitones,
                     testTag = "slider_pitch"
                 )
-                DspLabeledSlider(
-                    title = "Playback Tempo",
-                    valueLabel = "${String.format("%.2f", state.tempoMultiplier)}x",
-                    value = state.tempoMultiplier,
+                GoldSlider(
+                    title = "Tempo Playback",
+                    valueLabel = "${String.format("%.2f", dspState.tempoMultiplier)}x",
+                    value = dspState.tempoMultiplier,
                     valueRange = 0.5f..2.0f,
-                    accentColor = CyanPrecision,
+                    accentColor = LuxuryGold,
                     onValueChange = viewModel::setTempoMultiplier,
                     testTag = "slider_tempo"
                 )
             }
         }
-    }
-}
 
-@Composable
-private fun OutputDacExportTab(
-    dspState: DspState,
-    outputDevices: List<AudioOutputDeviceInfo>,
-    exportStatus: ExportStatus,
-    hasLocalMediaLoaded: Boolean,
-    viewModel: RspMusicViewModel,
-    onTriggerExport: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        // Master Bypass Switch Card
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            accentHighlight = !dspState.isBypassed
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = viewModel::toggleBypass)
-                    .padding(14.dp)
-                    .testTag("master_bypass_card"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = if (dspState.isBypassed) "DSP Engine Bypassed (Direct)" else "Audiophile DSP Engine Active",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (dspState.isBypassed) TextMuted else CyanPrecision
-                    )
-                    Text(
-                        text = "Tap to toggle clean A/B comparison",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.PowerSettingsNew,
-                    contentDescription = "Master DSP Bypass",
-                    tint = if (dspState.isBypassed) TextMuted else CyanPrecision,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-        }
-
-        // Output Routing & DAC Card
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Output Routing & USB DAC",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // Optional 24-bit WAV Export when local file is loaded
+        if (hasLocalMediaLoaded) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutputRoute.entries.forEach { route ->
-                        val icon = when (route) {
-                            OutputRoute.AUTO -> Icons.Rounded.Headphones
-                            OutputRoute.SPEAKER -> Icons.Rounded.Speaker
-                            OutputRoute.WIRED_USB_DAC -> Icons.Rounded.Usb
-                            OutputRoute.BLUETOOTH -> Icons.Rounded.BluetoothAudio
+                    when (exportStatus) {
+                        is ExportStatus.Exporting -> {
+                            LinearProgressIndicator(
+                                progress = { exportStatus.progress },
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                color = LuxuryGold,
+                                trackColor = GoldBorder
+                            )
+                            Text(
+                                text = "${(exportStatus.progress * 100).toInt()}% • ${exportStatus.statusText}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LuxuryGold
+                            )
                         }
-                        FilterChip(
-                            selected = dspState.outputRoute == route,
-                            onClick = { viewModel.setOutputRoute(route) },
-                            leadingIcon = {
-                                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-                            },
-                            label = { Text(route.displayName, style = MaterialTheme.typography.labelMedium) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CyanPrecision.copy(alpha = 0.22f),
-                                selectedLabelColor = CyanPrecision,
-                                selectedLeadingIconColor = CyanPrecision
-                            ),
-                            modifier = Modifier.testTag("route_${route.name.lowercase()}")
-                        )
+                        is ExportStatus.Success -> {
+                            Text(exportStatus.message, style = MaterialTheme.typography.labelMedium, color = EmeraldActive)
+                        }
+                        is ExportStatus.Error -> {
+                            Text(exportStatus.message, style = MaterialTheme.typography.labelMedium, color = CrimsonClip)
+                        }
+                        ExportStatus.Idle -> Unit
                     }
-                }
 
-                if (outputDevices.isNotEmpty()) {
-                    Text(
-                        text = "Detected: " + outputDevices.joinToString(" • ") { "${it.name} (${it.typeDescription})" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Hi-Res 24-bit / 96kHz Resampling", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                        Text("High-precision float internal processing", style = MaterialTheme.typography.labelSmall, color = TextMuted)
+                    OutlinedButton(
+                        onClick = onTriggerExport,
+                        enabled = exportStatus !is ExportStatus.Exporting,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("export_wav_button")
+                    ) {
+                        Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = GlowingAmber, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Ekspor Mastered 24-Bit WAV", style = MaterialTheme.typography.labelMedium, color = GlowingAmber)
                     }
-                    Switch(
-                        checked = dspState.hiResResampling,
-                        onCheckedChange = viewModel::setHiResResampling,
-                        colors = SwitchDefaults.colors(checkedThumbColor = StudioAbyss, checkedTrackColor = CyanPrecision)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("TPDF Audio Dithering", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                        Text("Eliminates quantization distortion on low-level tails", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                    }
-                    Switch(
-                        checked = dspState.ditheringEnabled,
-                        onCheckedChange = viewModel::setDitheringEnabled,
-                        colors = SwitchDefaults.colors(checkedThumbColor = StudioAbyss, checkedTrackColor = AmberTube)
-                    )
-                }
-            }
-        }
-
-        // Studio 24-Bit WAV Export Card
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Hi-Res Mastering Export (24-Bit WAV)",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary
-                )
-                Text(
-                    text = if (hasLocalMediaLoaded) {
-                        "Render the loaded local track through your live DSP chain into an uncompressed 24-bit WAV file."
-                    } else {
-                        "Open a local FLAC, WAV, MP3, or MP4 file first to enable offline 24-bit DSP mastering export."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
-                )
-
-                when (exportStatus) {
-                    is ExportStatus.Exporting -> {
-                        LinearProgressIndicator(
-                            progress = { exportStatus.progress },
-                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                            color = CyanPrecision,
-                            trackColor = Color.White.copy(alpha = 0.1f)
-                        )
-                        Text(
-                            text = "${(exportStatus.progress * 100).toInt()}% • ${exportStatus.statusText}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CyanPrecision
-                        )
-                    }
-                    is ExportStatus.Success -> {
-                        Text(
-                            text = exportStatus.message,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = EmeraldHeadroom
-                        )
-                    }
-                    is ExportStatus.Error -> {
-                        Text(
-                            text = exportStatus.message,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CrimsonClip
-                        )
-                    }
-                    ExportStatus.Idle -> Unit
-                }
-
-                Button(
-                    onClick = onTriggerExport,
-                    enabled = hasLocalMediaLoaded && exportStatus !is ExportStatus.Exporting,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("export_wav_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AmberTube,
-                        contentColor = StudioAbyss
-                    )
-                ) {
-                    Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Export 24-bit Mastered WAV", style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
@@ -1004,7 +991,7 @@ private fun OutputDacExportTab(
 }
 
 @Composable
-private fun DspLabeledSlider(
+private fun GoldSlider(
     title: String,
     valueLabel: String,
     value: Float,
@@ -1037,7 +1024,7 @@ private fun DspLabeledSlider(
             colors = SliderDefaults.colors(
                 thumbColor = accentColor,
                 activeTrackColor = accentColor,
-                inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                inactiveTrackColor = GoldBorder.copy(alpha = 0.65f)
             ),
             modifier = Modifier
                 .fillMaxWidth()

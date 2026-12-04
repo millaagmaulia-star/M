@@ -14,8 +14,8 @@ import java.nio.ByteBuffer
 import kotlin.math.min
 
 /**
- * Media3 AudioProcessor executing real-time 64-bit internal / 32-bit float DSP on ExoPlayer's
- * audio rendering thread with pre-allocated buffers and throttled telemetry updates.
+ * Media3 AudioProcessor executing real-time spatial/harmonic/delay/limiter DSP on ExoPlayer's
+ * audio thread without double-applying EQ when Global Mix hardware DSP is active.
  */
 @OptIn(UnstableApi::class)
 class DspAudioProcessor : BaseAudioProcessor() {
@@ -27,7 +27,8 @@ class DspAudioProcessor : BaseAudioProcessor() {
     private val _telemetry = MutableStateFlow(AudioTelemetry())
     val telemetry: StateFlow<AudioTelemetry> = _telemetry.asStateFlow()
 
-    fun updateDspState(state: DspState) {
+    fun updateDspState(state: DspState, globalHardwareEqActive: Boolean) {
+        kernel.globalHardwareEqActive = globalHardwareEqActive
         kernel.updateState(state)
     }
 
@@ -65,7 +66,6 @@ class DspAudioProcessor : BaseAudioProcessor() {
             scratchFloatBuffer = FloatArray(requiredFloats)
         }
 
-        // Convert incoming PCM to normalized stereo [-1f, 1f]
         when (inputAudioFormat.encoding) {
             C.ENCODING_PCM_16BIT -> {
                 val scale = 1f / 32768f
@@ -104,14 +104,12 @@ class DspAudioProcessor : BaseAudioProcessor() {
             }
         }
 
-        // Execute multi-stage audiophile DSP with linear parameter interpolation
         kernel.processStereoFloatBuffer(
             samples = scratchFloatBuffer,
             frameCount = frameCount,
             applyDitherFor16Bit = (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT)
         )
 
-        // Write processed audio to output buffer
         val outBuf = replaceOutputBuffer(frameCount * channels * bytesPerSample)
         when (inputAudioFormat.encoding) {
             C.ENCODING_PCM_16BIT -> {
@@ -155,7 +153,6 @@ class DspAudioProcessor : BaseAudioProcessor() {
         }
         outBuf.flip()
 
-        // Emit throttled telemetry (~30Hz) without blocking the audio thread
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastTelemetryEmitMs >= 33L) {
             lastTelemetryEmitMs = now
@@ -164,7 +161,7 @@ class DspAudioProcessor : BaseAudioProcessor() {
                 C.ENCODING_PCM_24BIT -> 24
                 else -> 32
             }
-            val backend = "Media3 Float DSP (${min(inputAudioFormat.sampleRate, 192000) / 1000}kHz)"
+            val backend = "Media3 Float (${min(inputAudioFormat.sampleRate, 192000) / 1000}kHz)"
             _telemetry.value = kernel.snapshotTelemetry(bitDepth, backend)
         }
     }
@@ -180,7 +177,7 @@ class DspAudioProcessor : BaseAudioProcessor() {
     private fun readInt24(buffer: ByteBuffer): Int {
         val b0 = buffer.get().toInt() and 0xFF
         val b1 = buffer.get().toInt() and 0xFF
-        val b2 = buffer.get().toInt() // signed MSB
+        val b2 = buffer.get().toInt()
         return (b2 shl 16) or (b1 shl 8) or b0
     }
 

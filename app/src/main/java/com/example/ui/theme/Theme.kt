@@ -1,36 +1,36 @@
 package com.example.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 
-private val RspDarkColorScheme = darkColorScheme(
-    primary = CyanPrecision,
+private val RspGoldDarkColorScheme = darkColorScheme(
+    primary = LuxuryGold,
     onPrimary = StudioAbyss,
-    primaryContainer = StudioSurfaceElevated,
-    onPrimaryContainer = CyanSoft,
-    secondary = AmberTube,
+    primaryContainer = StudioCardElevated,
+    onPrimaryContainer = GlowingAmber,
+    secondary = GlowingAmber,
     onSecondary = StudioAbyss,
-    secondaryContainer = StudioSurfaceElevated,
-    onSecondaryContainer = AmberTube,
-    tertiary = EmeraldHeadroom,
+    secondaryContainer = StudioCardElevated,
+    onSecondaryContainer = LuxuryGold,
+    tertiary = EmeraldActive,
     error = CrimsonClip,
     background = StudioAbyss,
     onBackground = TextPrimary,
-    surface = StudioSurface,
+    surface = StudioCard,
     onSurface = TextPrimary,
-    surfaceVariant = StudioSurfaceElevated,
+    surfaceVariant = StudioCardElevated,
     onSurfaceVariant = TextSecondary,
-    outline = GlassBorder
+    outline = GoldBorder
 )
 
 private val RspShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp)
+    large = RoundedCornerShape(20.dp)
 )
 
 @Composable
@@ -38,7 +38,7 @@ fun RspMusicTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = RspDarkColorScheme,
+        colorScheme = RspGoldDarkColorScheme,
         typography = RspTypography,
         shapes = RspShapes,
         content = content

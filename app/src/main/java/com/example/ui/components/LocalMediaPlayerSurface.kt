@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -45,9 +46,12 @@ import androidx.media3.ui.PlayerView
 import com.example.R
 import com.example.model.AudioTelemetry
 import com.example.model.LocalMediaItem
-import com.example.ui.theme.AmberTube
-import com.example.ui.theme.CyanPrecision
+import com.example.ui.theme.CrimsonClip
+import com.example.ui.theme.GlowingAmber
+import com.example.ui.theme.GoldBorder
+import com.example.ui.theme.LuxuryGold
 import com.example.ui.theme.StudioAbyss
+import com.example.ui.theme.StudioCard
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
@@ -65,10 +69,19 @@ fun LocalMediaPlayerSurface(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val containerShape = RoundedCornerShape(16.dp)
+
     Box(
         modifier = modifier
-            .fillMaxSize()
-            .background(StudioAbyss)
+            .shadow(
+                elevation = 18.dp,
+                shape = containerShape,
+                ambientColor = LuxuryGold.copy(alpha = 0.45f),
+                spotColor = LuxuryGold.copy(alpha = 0.45f)
+            )
+            .clip(containerShape)
+            .background(StudioCard)
+            .border(1.dp, LuxuryGold.copy(alpha = 0.45f), containerShape)
     ) {
         if (mediaItem?.isVideo == true) {
             AndroidView(
@@ -86,14 +99,13 @@ fun LocalMediaPlayerSurface(
                 }
             )
         } else {
-            // Hi-Res Audio Studio Stage
             Image(
                 painter = painterResource(id = R.drawable.img_studio_backdrop),
                 contentDescription = "Hi-Res Studio Backdrop",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(0.50f)
+                    .alpha(0.45f)
             )
             Box(
                 modifier = Modifier
@@ -101,8 +113,8 @@ fun LocalMediaPlayerSurface(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                StudioAbyss.copy(alpha = 0.68f),
-                                StudioAbyss.copy(alpha = 0.35f),
+                                StudioAbyss.copy(alpha = 0.72f),
+                                StudioAbyss.copy(alpha = 0.42f),
                                 StudioAbyss.copy(alpha = 0.92f)
                             )
                         )
@@ -112,102 +124,91 @@ fun LocalMediaPlayerSurface(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                GlassCard(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    accentHighlight = isPlaying
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(LuxuryGold.copy(alpha = 0.16f))
+                            .border(1.dp, GoldBorder, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(CyanPrecision.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Album,
-                                    contentDescription = "Hi-Res Audio",
-                                    tint = CyanPrecision,
-                                    modifier = Modifier.size(30.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = mediaItem?.title ?: "Local Hi-Res Audio",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "HI-RES DIRECT • ${telemetry.sampleRateHz / 1000}kHz • ${telemetry.bitDepth}-BIT",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AmberTube
-                                )
-                            }
-                            FilledIconButton(
-                                onClick = onTogglePlayPause,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("local_play_pause_button"),
-                                shape = CircleShape,
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = CyanPrecision,
-                                    contentColor = StudioAbyss
-                                )
-                            ) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pause" else "Play"
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        val safeDuration = durationMs.coerceAtLeast(1L)
-                        val progress = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-                        Slider(
-                            value = progress,
-                            onValueChange = { frac ->
-                                onSeekTo((frac * safeDuration).toLong())
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = CyanPrecision,
-                                activeTrackColor = CyanPrecision,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.14f)
-                            ),
-                            modifier = Modifier.testTag("local_seek_slider")
+                        Icon(
+                            imageVector = Icons.Rounded.Album,
+                            contentDescription = "Hi-Res Audio",
+                            tint = LuxuryGold,
+                            modifier = Modifier.size(28.dp)
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = formatDuration(positionMs),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary
-                            )
-                            Text(
-                                text = formatDuration(durationMs),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary
-                            )
-                        }
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = mediaItem?.title ?: "Local Hi-Res Track",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "MEDIA3 HI-RES • ${telemetry.sampleRateHz / 1000}kHz • ${telemetry.bitDepth}-BIT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GlowingAmber
+                        )
+                    }
+                    FilledIconButton(
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("local_play_pause_button"),
+                        shape = CircleShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = LuxuryGold,
+                            contentColor = StudioAbyss
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play"
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                val safeDuration = durationMs.coerceAtLeast(1L)
+                val progress = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                Slider(
+                    value = progress,
+                    onValueChange = { frac -> onSeekTo((frac * safeDuration).toLong()) },
+                    colors = SliderDefaults.colors(
+                        thumbColor = GlowingAmber,
+                        activeTrackColor = LuxuryGold,
+                        inactiveTrackColor = GoldBorder.copy(alpha = 0.65f)
+                    ),
+                    modifier = Modifier.testTag("local_seek_slider")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = formatDuration(positionMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                    Text(
+                        text = formatDuration(durationMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
                 }
             }
         }
@@ -216,15 +217,15 @@ fun LocalMediaPlayerSurface(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(14.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(StudioAbyss.copy(alpha = 0.9f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = playerError,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CrimsonClip
                 )
             }
         }
