@@ -1,0 +1,6 @@
+{
+  "name": "RSPmusic",
+  "description": "Audiophile YouTube and Hi-Res local media player with real-time multi-band DSP, 10-band EQ, spatial acoustics, and spectrum analyzer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
