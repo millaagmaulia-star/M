@@ -2,164 +2,76 @@ package com.example.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.Image
+import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.R
 import com.example.player.YouTubePlayerUtils
 import com.example.ui.theme.CrimsonClip
-import com.example.ui.theme.GoldBorder
 import com.example.ui.theme.LuxuryGold
 import com.example.ui.theme.StudioAbyss
-import com.example.ui.theme.StudioCard
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
+private const val CHROME_MOBILE_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+
+/**
+ * Isolated 16:9 YouTube HTML5 IFrame WebView Player.
+ * State is completely decoupled from DSP sliders/knobs using remember inside AndroidView so
+ * adjusting EQ, Sub-Bass, or switching tabs never reloads or interrupts playback.
+ */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun YouTubeWebPlayer(
-    videoId: String?,
+    videoId: String,
     errorMessage: String?,
-    onOpenSearchClicked: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var lastLoadedId by remember { mutableStateOf<String?>(null) }
-
-    val containerShape = RoundedCornerShape(16.dp)
-
-    if (videoId == null) {
-        Box(
-            modifier = modifier
-                .shadow(
-                    elevation = 18.dp,
-                    shape = containerShape,
-                    ambientColor = LuxuryGold.copy(alpha = 0.45f),
-                    spotColor = LuxuryGold.copy(alpha = 0.45f)
-                )
-                .clip(containerShape)
-                .background(StudioCard)
-                .border(1.dp, GoldBorder, containerShape)
-                .clickable(onClick = onOpenSearchClicked),
-            contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.img_studio_backdrop),
-                contentDescription = "RSPmusic Studio Gold Backdrop",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.38f)
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                StudioAbyss.copy(alpha = 0.72f),
-                                StudioAbyss.copy(alpha = 0.48f),
-                                StudioAbyss.copy(alpha = 0.88f)
-                            )
-                        )
-                    )
-            )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(20.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(LuxuryGold.copy(alpha = 0.16f))
-                        .border(1.dp, LuxuryGold.copy(alpha = 0.55f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayCircle,
-                        contentDescription = null,
-                        tint = LuxuryGold,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "Studio Gold & Obsidian Audio Engine",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Ketuk ikon pencarian di kanan atas untuk menempel link YouTube (16:9), atau pilih file Hi-Res lokal di Tab OUTPUT & TIME.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-        return
-    }
+    val webViewHolder = remember { mutableStateOf<WebView?>(null) }
+    val loadedVideoIdHolder = remember { mutableStateOf<String?>(null) }
+    val fullscreenViewHolder = remember { mutableStateOf<View?>(null) }
+    val fullscreenCallbackHolder = remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> webViewRef?.onPause()
-                Lifecycle.Event.ON_RESUME -> webViewRef?.onResume()
+                Lifecycle.Event.ON_PAUSE -> webViewHolder.value?.onPause()
+                Lifecycle.Event.ON_RESUME -> webViewHolder.value?.onResume()
                 Lifecycle.Event.ON_DESTROY -> {
-                    webViewRef?.let { wv ->
+                    webViewHolder.value?.let { wv ->
                         try {
-                            wv.evaluateJavascript("if(window.rspCleanup) window.rspCleanup();", null)
-                            wv.loadUrl("about:blank")
                             wv.stopLoading()
+                            wv.loadUrl("about:blank")
                             wv.destroy()
                         } catch (_: Throwable) {
                         }
                     }
-                    webViewRef = null
+                    webViewHolder.value = null
+                    loadedVideoIdHolder.value = null
                 }
                 else -> Unit
             }
@@ -167,18 +79,24 @@ fun YouTubeWebPlayer(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            webViewRef?.let { wv ->
+            try {
+                fullscreenCallbackHolder.value?.onCustomViewHidden()
+            } catch (_: Throwable) {
+            }
+            webViewHolder.value?.let { wv ->
                 try {
-                    wv.evaluateJavascript("if(window.rspCleanup) window.rspCleanup();", null)
-                    wv.loadUrl("about:blank")
                     wv.stopLoading()
+                    wv.loadUrl("about:blank")
                     wv.destroy()
                 } catch (_: Throwable) {
                 }
             }
-            webViewRef = null
+            webViewHolder.value = null
+            loadedVideoIdHolder.value = null
         }
     }
+
+    val containerShape = RoundedCornerShape(16.dp)
 
     Box(
         modifier = modifier
@@ -195,26 +113,71 @@ fun YouTubeWebPlayer(
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
-                WebView(ctx).apply {
+                val container = FrameLayout(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     setBackgroundColor(Color.BLACK)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.mediaPlaybackRequiresUserGesture = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
-                    webChromeClient = WebChromeClient()
-                    webViewClient = WebViewClient()
-                    webViewRef = this
                 }
+
+                val webView = WebView(ctx).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(Color.BLACK)
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        mediaPlaybackRequiresUserGesture = false
+                        loadsImagesAutomatically = true
+                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        userAgentString = CHROME_MOBILE_USER_AGENT
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                    }
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                            if (view == null) return
+                            fullscreenViewHolder.value?.let { existing ->
+                                container.removeView(existing)
+                            }
+                            fullscreenViewHolder.value = view
+                            fullscreenCallbackHolder.value = callback
+                            container.addView(
+                                view,
+                                FrameLayout.LayoutParams(
+                                    FrameLayout.LayoutParams.MATCH_PARENT,
+                                    FrameLayout.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+
+                        override fun onHideCustomView() {
+                            fullscreenViewHolder.value?.let { existing ->
+                                container.removeView(existing)
+                            }
+                            fullscreenViewHolder.value = null
+                            fullscreenCallbackHolder.value?.onCustomViewHidden()
+                            fullscreenCallbackHolder.value = null
+                        }
+                    }
+                    webViewClient = WebViewClient()
+                }
+
+                container.addView(webView)
+                webViewHolder.value = webView
+                container
             },
-            update = { wv ->
-                if (videoId != lastLoadedId) {
-                    lastLoadedId = videoId
-                    val html = YouTubePlayerUtils.buildCleanEmbedHtml(videoId)
+            update = { _ ->
+                val wv = webViewHolder.value ?: return@AndroidView
+                if (loadedVideoIdHolder.value != videoId) {
+                    loadedVideoIdHolder.value = videoId
+                    val htmlContent = YouTubePlayerUtils.buildCleanEmbedHtml(videoId)
                     wv.loadDataWithBaseURL(
                         "https://www.youtube.com",
-                        html,
+                        htmlContent,
                         "text/html",
                         "UTF-8",
                         null

@@ -4,16 +4,21 @@ import android.net.Uri
 
 object YouTubePlayerUtils {
 
+    // Built-in embed-enabled audiophile sound test music video loaded on initial launch
+    const val DEFAULT_TEST_VIDEO_ID = "LXb3EKWsInQ"
+
     private val rawIdRegex = Regex("^[A-Za-z0-9_-]{11}$")
     private val vParamRegex = Regex("[?&]v=([A-Za-z0-9_-]{11})")
-    private val shortUrlRegex = Regex("(?:youtu\\.be/|youtube\\.com/(?:embed/|shorts/|live/|v/))([A-Za-z0-9_-]{11})")
+    private val pathSegmentRegex = Regex(
+        "(?:youtu\\.be/|youtube\\.com/(?:embed/|shorts/|live/|v/)|m\\.youtube\\.com/(?:shorts/|live/|embed/|v/))([A-Za-z0-9_-]{11})"
+    )
 
     /**
-     * Automatically extracts an 11-character YouTube Video ID from youtu.be/, youtube.com/watch?v=,
-     * shorts/, live/, embed/, or raw ID. Returns null if the input is not a valid YouTube link/ID.
+     * Extracts the 11-character YouTube Video ID from any common YouTube URL format:
+     * youtu.be/, youtube.com/watch?v=, m.youtube.com/watch?v=, shorts/, live/, embed/, or raw ID.
      */
-    fun extractVideoId(rawInput: String): String? {
-        val trimmed = rawInput.trim()
+    fun extractYouTubeVideoId(url: String): String? {
+        val trimmed = url.trim()
         if (trimmed.isEmpty()) return null
 
         if (rawIdRegex.matches(trimmed)) {
@@ -21,11 +26,19 @@ object YouTubePlayerUtils {
         }
 
         vParamRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
-        shortUrlRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
+        pathSegmentRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
 
         try {
             val uri = Uri.parse(trimmed)
             uri.getQueryParameter("v")?.takeIf { rawIdRegex.matches(it) }?.let { return it }
+            val host = uri.host?.lowercase() ?: ""
+            if (host.contains("youtu.be") || host.contains("youtube.com")) {
+                val segs = uri.pathSegments
+                for (i in segs.indices) {
+                    val seg = segs[i]
+                    if (rawIdRegex.matches(seg)) return seg
+                }
+            }
         } catch (_: Throwable) {
         }
 
@@ -33,12 +46,10 @@ object YouTubePlayerUtils {
     }
 
     /**
-     * Builds clean 16:9 HTML wrapper embedding https://www.youtube.com/embed/{VIDEO_ID}
-     * with zero web clutter, comments, or related distractions.
+     * Builds full-bleed 100% HTML wrapper embedding YouTube video without webpage/comments.
      */
     fun buildCleanEmbedHtml(videoId: String): String {
         val safeId = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
-        val embedUrl = "https://www.youtube.com/embed/$safeId?autoplay=1&controls=1&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&origin=https://www.youtube.com"
         return """
 <!DOCTYPE html>
 <html lang="en">
@@ -46,30 +57,28 @@ object YouTubePlayerUtils {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; height: 100%; background: #0A0A0C; overflow: hidden; }
-  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #000;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+  iframe {
+    border: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
 </style>
 </head>
 <body>
-<iframe id="yt-embed"
-  src="$embedUrl"
-  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+<iframe
+  src="https://www.youtube.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&modestbranding=1"
+  allow="autoplay; encrypted-media; fullscreen"
   allowfullscreen>
 </iframe>
-<script>
-  window.rspCleanup = function() {
-    try {
-      var frame = document.getElementById('yt-embed');
-      if (frame) {
-        frame.src = 'about:blank';
-        frame.remove();
-      }
-    } catch (e) {}
-  };
-  window.addEventListener('pagehide', window.rspCleanup);
-  window.addEventListener('beforeunload', window.rspCleanup);
-</script>
 </body>
 </html>
         """.trimIndent()

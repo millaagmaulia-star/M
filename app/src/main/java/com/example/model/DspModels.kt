@@ -1,6 +1,5 @@
 package com.example.model
 
-import android.net.Uri
 import kotlin.math.pow
 
 enum class EqPreset(val displayName: String, val bandsDb: List<Float>) {
@@ -35,12 +34,7 @@ enum class OutputRoute(val displayName: String) {
     AUTO("Auto"),
     SPEAKER("Speaker HP"),
     WIRED_USB_DAC("USB DAC"),
-    BLUETOOTH("Bluetooth")
-}
-
-enum class PlaybackSourceMode {
-    YOUTUBE,
-    LOCAL_MEDIA
+    BLUETOOTH("Bluetooth Audio")
 }
 
 enum class DspTab(val title: String) {
@@ -112,23 +106,9 @@ data class AudioTelemetry(
     val standbyHint: String? = null
 )
 
-data class LocalMediaItem(
-    val uri: Uri,
-    val title: String,
-    val mimeType: String,
-    val isVideo: Boolean
-)
-
 data class AudioOutputDeviceInfo(
     val id: Int,
     val name: String,
     val route: OutputRoute,
     val typeDescription: String
 )
-
-sealed interface ExportStatus {
-    data object Idle : ExportStatus
-    data class Exporting(val progress: Float, val statusText: String) : ExportStatus
-    data class Success(val message: String) : ExportStatus
-    data class Error(val message: String) : ExportStatus
-}

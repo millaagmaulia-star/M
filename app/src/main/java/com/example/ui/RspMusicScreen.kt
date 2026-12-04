@@ -76,10 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.DspConnectionStatus
-import com.example.model.PlaybackSourceMode
 import com.example.ui.components.DspControlTabs
 import com.example.ui.components.GlassCard
-import com.example.ui.components.LocalMediaPlayerSurface
 import com.example.ui.components.SpectrumAnalyzerHeader
 import com.example.ui.components.YouTubeWebPlayer
 import com.example.ui.theme.CrimsonClip
@@ -99,41 +97,14 @@ fun RspMusicScreen(
     viewModel: RspMusicViewModel,
     modifier: Modifier = Modifier
 ) {
-    val dspState by viewModel.dspState.collectAsStateWithLifecycle()
-    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
-    val isPanelVisible by viewModel.isPanelVisible.collectAsStateWithLifecycle()
     val isSearchBarOpen by viewModel.isSearchBarOpen.collectAsStateWithLifecycle()
-    val sourceMode by viewModel.sourceMode.collectAsStateWithLifecycle()
     val youtubeInput by viewModel.youtubeInputText.collectAsStateWithLifecycle()
-    val youtubeVideoId by viewModel.activeYouTubeVideoId.collectAsStateWithLifecycle()
-    val youtubeError by viewModel.youtubeErrorMessage.collectAsStateWithLifecycle()
-    val localMediaItem by viewModel.localMediaItem.collectAsStateWithLifecycle()
-    val isLocalPlaying by viewModel.isLocalPlaying.collectAsStateWithLifecycle()
-    val localPosMs by viewModel.localPositionMs.collectAsStateWithLifecycle()
-    val localDurMs by viewModel.localDurationMs.collectAsStateWithLifecycle()
-    val localError by viewModel.localPlayerError.collectAsStateWithLifecycle()
-    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
-    val outputDevices by viewModel.outputDevices.collectAsStateWithLifecycle()
-    val exportStatus by viewModel.exportStatus.collectAsStateWithLifecycle()
-    val hasRecordAudioPermission by viewModel.hasRecordAudioPermission.collectAsStateWithLifecycle()
+    val isPanelVisible by viewModel.isPanelVisible.collectAsStateWithLifecycle()
     val showPermissionDialog by viewModel.showVisualizerPermissionDialog.collectAsStateWithLifecycle()
     val showStandbyHelpDialog by viewModel.showStandbyHelpDialog.collectAsStateWithLifecycle()
-    val customPresetBanner by viewModel.customPresetSavedBanner.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-
-    val localFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { viewModel.openLocalMedia(it) }
-    }
-
-    val exportFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("audio/wav")
-    ) { uri ->
-        uri?.let { viewModel.exportCurrentLocalMedia(it) }
-    }
 
     val recordAudioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -145,7 +116,6 @@ fun RspMusicScreen(
         viewModel.closeSearchBar()
     }
 
-    // Friendly explanation dialog before requesting RECORD_AUDIO exclusively for internal FFT visuals
     if (showPermissionDialog) {
         AlertDialog(
             onDismissRequest = viewModel::dismissVisualizerPermissionDialog,
@@ -194,54 +164,8 @@ fun RspMusicScreen(
         )
     }
 
-    // Helpful guidance dialog if DSP is in STANDBY due to OEM audio enhancements
     if (showStandbyHelpDialog) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissStandbyHelpDialog,
-            containerColor = StudioCard,
-            titleContentColor = GlowingAmber,
-            textContentColor = TextPrimary,
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.Info,
-                    contentDescription = null,
-                    tint = GlowingAmber
-                )
-            },
-            title = {
-                Text(
-                    text = "Status Mesin Suara: ${telemetry.connectionStatus.badgeText}",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            },
-            text = {
-                Text(
-                    text = telemetry.standbyHint
-                        ?: "Jika efek EQ atau Sub-Bass kurang terasa pada perangkat tertentu, nonaktifkan Dolby Atmos, SoundAlive, atau Mi Sound Enhancer di Pengaturan Suara HP lalu ketuk Hubungkan Ulang.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.retryGlobalMixAttachment()
-                        viewModel.dismissStandbyHelpDialog()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LuxuryGold,
-                        contentColor = StudioAbyss
-                    )
-                ) {
-                    Text("Hubungkan Ulang")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::dismissStandbyHelpDialog) {
-                    Text("Tutup", color = TextSecondary)
-                }
-            }
-        )
+        StandbyHelpDialogSection(viewModel = viewModel)
     }
 
     Surface(
@@ -252,31 +176,13 @@ fun RspMusicScreen(
             val isLandscape = maxWidth > maxHeight || maxWidth >= 700.dp
 
             if (isLandscape) {
-                // LANDSCAPE: Fullscreen video background + top overlay header + floating right DSP panel
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (sourceMode == PlaybackSourceMode.YOUTUBE) {
-                        YouTubeWebPlayer(
-                            videoId = youtubeVideoId,
-                            errorMessage = youtubeError,
-                            onOpenSearchClicked = viewModel::toggleSearchBar,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        LocalMediaPlayerSurface(
-                            exoPlayer = viewModel.getExoPlayer(),
-                            mediaItem = localMediaItem,
-                            isPlaying = isLocalPlaying,
-                            positionMs = localPosMs,
-                            durationMs = localDurMs,
-                            telemetry = telemetry,
-                            playerError = localError,
-                            onTogglePlayPause = viewModel::toggleLocalPlayPause,
-                            onSeekTo = viewModel::seekLocalTo,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
+                    // Isolated YouTube WebView stage (never recomposes on DSP slider/telemetry updates)
+                    IsolatedYouTubeStage(
+                        viewModel = viewModel,
+                        modifier = Modifier.fillMaxSize()
+                    )
 
-                    // Overlay Minimalist Header + Collapsible Search
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -289,11 +195,9 @@ fun RspMusicScreen(
                             .statusBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                        MinimalistTopHeader(
-                            connectionStatus = telemetry.connectionStatus,
-                            isSearchOpen = isSearchBarOpen,
-                            onStatusPillClick = viewModel::openStandbyHelpDialog,
-                            onSearchIconClick = viewModel::toggleSearchBar
+                        HeaderBarSection(
+                            viewModel = viewModel,
+                            isSearchOpen = isSearchBarOpen
                         )
                         CollapsibleYoutubeUrlBar(
                             visible = isSearchBarOpen,
@@ -312,7 +216,6 @@ fun RspMusicScreen(
                         )
                     }
 
-                    // Right Floating Translucent DSP Panel + Hide/Show Arrow
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -346,32 +249,13 @@ fun RspMusicScreen(
                                         .padding(start = 6.dp),
                                     shape = RoundedCornerShape(20.dp)
                                 ) {
-                                    DspConsoleBody(
-                                        dspState = dspState,
-                                        selectedTab = selectedTab,
-                                        telemetry = telemetry,
-                                        hasRecordAudioPermission = hasRecordAudioPermission,
-                                        outputDevices = outputDevices,
-                                        exportStatus = exportStatus,
-                                        hasLocalMediaLoaded = localMediaItem != null,
-                                        customPresetBanner = customPresetBanner,
-                                        viewModel = viewModel,
-                                        onRequestVisualizerPermission = viewModel::requestShowVisualizerPermissionDialog,
-                                        onPickLocalMedia = {
-                                            localFileLauncher.launch(arrayOf("audio/*", "video/*"))
-                                        },
-                                        onTriggerExport = {
-                                            val baseName = localMediaItem?.title?.substringBeforeLast('.') ?: "RSPmusic_Master"
-                                            exportFileLauncher.launch("${baseName}_RSP_24bit.wav")
-                                        }
-                                    )
+                                    DspConsoleBody(viewModel = viewModel)
                                 }
                             }
                         }
                     }
                 }
             } else {
-                // PORTRAIT: Minimalist Header -> Clean 16:9 Video Stage -> 28-Band RTA + 4-Tab DSP Panel
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -380,11 +264,9 @@ fun RspMusicScreen(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    MinimalistTopHeader(
-                        connectionStatus = telemetry.connectionStatus,
-                        isSearchOpen = isSearchBarOpen,
-                        onStatusPillClick = viewModel::openStandbyHelpDialog,
-                        onSearchIconClick = viewModel::toggleSearchBar
+                    HeaderBarSection(
+                        viewModel = viewModel,
+                        isSearchOpen = isSearchBarOpen
                     )
 
                     CollapsibleYoutubeUrlBar(
@@ -403,63 +285,110 @@ fun RspMusicScreen(
                         }
                     )
 
-                    // 16:9 Rounded Container with Soft Gold Glow
-                    val stageModifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                    if (sourceMode == PlaybackSourceMode.YOUTUBE) {
-                        YouTubeWebPlayer(
-                            videoId = youtubeVideoId,
-                            errorMessage = youtubeError,
-                            onOpenSearchClicked = viewModel::toggleSearchBar,
-                            modifier = stageModifier
-                        )
-                    } else {
-                        LocalMediaPlayerSurface(
-                            exoPlayer = viewModel.getExoPlayer(),
-                            mediaItem = localMediaItem,
-                            isPlaying = isLocalPlaying,
-                            positionMs = localPosMs,
-                            durationMs = localDurMs,
-                            telemetry = telemetry,
-                            playerError = localError,
-                            onTogglePlayPause = viewModel::toggleLocalPlayPause,
-                            onSeekTo = viewModel::seekLocalTo,
-                            modifier = stageModifier
-                        )
-                    }
+                    // Isolated 16:9 YouTube Player (immune to DSP slider/telemetry recompositions)
+                    IsolatedYouTubeStage(
+                        viewModel = viewModel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                    )
 
-                    // DSP Panel (28-band RTA + 4 clean tabs)
                     GlassCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
                         shape = RoundedCornerShape(20.dp)
                     ) {
-                        DspConsoleBody(
-                            dspState = dspState,
-                            selectedTab = selectedTab,
-                            telemetry = telemetry,
-                            hasRecordAudioPermission = hasRecordAudioPermission,
-                            outputDevices = outputDevices,
-                            exportStatus = exportStatus,
-                            hasLocalMediaLoaded = localMediaItem != null,
-                            customPresetBanner = customPresetBanner,
-                            viewModel = viewModel,
-                            onRequestVisualizerPermission = viewModel::requestShowVisualizerPermissionDialog,
-                            onPickLocalMedia = {
-                                localFileLauncher.launch(arrayOf("audio/*", "video/*"))
-                            },
-                            onTriggerExport = {
-                                val baseName = localMediaItem?.title?.substringBeforeLast('.') ?: "RSPmusic_Master"
-                                exportFileLauncher.launch("${baseName}_RSP_24bit.wav")
-                            }
-                        )
+                        DspConsoleBody(viewModel = viewModel)
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Isolated composable observing ONLY activeYouTubeVideoId & youtubeErrorMessage so DSP edits
+ * or 30fps RTA meter updates never trigger WebView recomposition or reload.
+ */
+@Composable
+private fun IsolatedYouTubeStage(
+    viewModel: RspMusicViewModel,
+    modifier: Modifier = Modifier
+) {
+    val videoId by viewModel.activeYouTubeVideoId.collectAsStateWithLifecycle()
+    val errorMessage by viewModel.youtubeErrorMessage.collectAsStateWithLifecycle()
+
+    YouTubeWebPlayer(
+        videoId = videoId,
+        errorMessage = errorMessage,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun StandbyHelpDialogSection(viewModel: RspMusicViewModel) {
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    AlertDialog(
+        onDismissRequest = viewModel::dismissStandbyHelpDialog,
+        containerColor = StudioCard,
+        titleContentColor = GlowingAmber,
+        textContentColor = TextPrimary,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = GlowingAmber
+            )
+        },
+        title = {
+            Text(
+                text = "Status Mesin Suara: ${telemetry.connectionStatus.badgeText}",
+                style = MaterialTheme.typography.titleMedium
+            )
+        },
+        text = {
+            Text(
+                text = telemetry.standbyHint
+                    ?: "Jika efek EQ atau Sub-Bass kurang terasa pada perangkat tertentu, nonaktifkan Dolby Atmos, SoundAlive, atau Mi Sound Enhancer di Pengaturan Suara HP lalu ketuk Hubungkan Ulang.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextSecondary
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    viewModel.retryGlobalMixAttachment()
+                    viewModel.dismissStandbyHelpDialog()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LuxuryGold,
+                    contentColor = StudioAbyss
+                )
+            ) {
+                Text("Hubungkan Ulang")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = viewModel::dismissStandbyHelpDialog) {
+                Text("Tutup", color = TextSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun HeaderBarSection(
+    viewModel: RspMusicViewModel,
+    isSearchOpen: Boolean
+) {
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    MinimalistTopHeader(
+        connectionStatus = telemetry.connectionStatus,
+        isSearchOpen = isSearchOpen,
+        onStatusPillClick = viewModel::openStandbyHelpDialog,
+        onSearchIconClick = viewModel::toggleSearchBar
+    )
 }
 
 @Composable
@@ -474,7 +403,6 @@ private fun MinimalistTopHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left: Minimalist "RSPmusic" Logo
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "RSP",
@@ -490,7 +418,6 @@ private fun MinimalistTopHeader(
             )
         }
 
-        // Center: "DSP ON • 24-BIT" (gold/green) or "DSP STANDBY" pill
         val (pillBg, pillBorder, dotColor, textColor) = when (connectionStatus) {
             DspConnectionStatus.ACTIVE_24BIT -> listOf(
                 LuxuryGold.copy(alpha = 0.16f),
@@ -536,7 +463,6 @@ private fun MinimalistTopHeader(
             )
         }
 
-        // Right: Magnifying Glass Search Icon Button
         IconButton(
             onClick = onSearchIconClick,
             modifier = Modifier
@@ -607,7 +533,6 @@ private fun CollapsibleYoutubeUrlBar(
                 )
             }
 
-            // Automatic Clipboard "Paste Link" Button
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -655,20 +580,14 @@ private fun CollapsibleYoutubeUrlBar(
 }
 
 @Composable
-private fun DspConsoleBody(
-    dspState: com.example.model.DspState,
-    selectedTab: com.example.model.DspTab,
-    telemetry: com.example.model.AudioTelemetry,
-    hasRecordAudioPermission: Boolean,
-    outputDevices: List<com.example.model.AudioOutputDeviceInfo>,
-    exportStatus: com.example.model.ExportStatus,
-    hasLocalMediaLoaded: Boolean,
-    customPresetBanner: String?,
-    viewModel: RspMusicViewModel,
-    onRequestVisualizerPermission: () -> Unit,
-    onPickLocalMedia: () -> Unit,
-    onTriggerExport: () -> Unit
-) {
+private fun DspConsoleBody(viewModel: RspMusicViewModel) {
+    val dspState by viewModel.dspState.collectAsStateWithLifecycle()
+    val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
+    val telemetry by viewModel.telemetry.collectAsStateWithLifecycle()
+    val hasRecordAudioPermission by viewModel.hasRecordAudioPermission.collectAsStateWithLifecycle()
+    val outputDevices by viewModel.outputDevices.collectAsStateWithLifecycle()
+    val customPresetBanner by viewModel.customPresetSavedBanner.collectAsStateWithLifecycle()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -678,7 +597,7 @@ private fun DspConsoleBody(
             telemetry = telemetry,
             isBypassed = dspState.isBypassed,
             hasRecordAudioPermission = hasRecordAudioPermission,
-            onRequestVisualizerPermission = onRequestVisualizerPermission
+            onRequestVisualizerPermission = viewModel::requestShowVisualizerPermissionDialog
         )
         Spacer(modifier = Modifier.height(8.dp))
         DspControlTabs(
@@ -686,12 +605,8 @@ private fun DspConsoleBody(
             selectedTab = selectedTab,
             telemetry = telemetry,
             outputDevices = outputDevices,
-            exportStatus = exportStatus,
-            hasLocalMediaLoaded = hasLocalMediaLoaded,
             customPresetBanner = customPresetBanner,
             viewModel = viewModel,
-            onPickLocalMedia = onPickLocalMedia,
-            onTriggerExport = onTriggerExport,
             modifier = Modifier.weight(1f)
         )
     }

@@ -29,19 +29,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material.icons.rounded.BookmarkAdd
-import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ScrollableTabRow
@@ -74,7 +69,6 @@ import com.example.model.AudioTelemetry
 import com.example.model.DspState
 import com.example.model.DspTab
 import com.example.model.EqPreset
-import com.example.model.ExportStatus
 import com.example.model.OutputRoute
 import com.example.model.ReverbMode
 import com.example.ui.theme.CrimsonClip
@@ -92,7 +86,7 @@ import com.example.viewmodel.RspMusicViewModel
 import kotlinx.coroutines.launch
 
 /**
- * Clean 4-Tab Studio Gold & Obsidian DSP Console:
+ * Clean 4-Tab Studio Gold & Obsidian DSP Console (100% YouTube Audio Focused):
  * 1. SUB & BASS
  * 2. EQUALIZER
  * 3. PRO DSP
@@ -104,12 +98,8 @@ fun DspControlTabs(
     selectedTab: DspTab,
     telemetry: AudioTelemetry,
     outputDevices: List<AudioOutputDeviceInfo>,
-    exportStatus: ExportStatus,
-    hasLocalMediaLoaded: Boolean,
     customPresetBanner: String?,
     viewModel: RspMusicViewModel,
-    onPickLocalMedia: () -> Unit,
-    onTriggerExport: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val tabs = DspTab.entries
@@ -179,11 +169,7 @@ fun DspControlTabs(
                 DspTab.OUTPUT_TIME -> OutputAndTimeTab(
                     dspState = dspState,
                     outputDevices = outputDevices,
-                    exportStatus = exportStatus,
-                    hasLocalMediaLoaded = hasLocalMediaLoaded,
-                    viewModel = viewModel,
-                    onPickLocalMedia = onPickLocalMedia,
-                    onTriggerExport = onTriggerExport
+                    viewModel = viewModel
                 )
             }
         }
@@ -201,7 +187,6 @@ private fun SubBassTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Master DSP Bypass Switch Card (ON/OFF)
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             accentHighlight = !state.isBypassed
@@ -251,7 +236,6 @@ private fun SubBassTab(
             }
         }
 
-        // 2 Large Metallic Rotary Knobs: Sub-Bass Boost (20-80Hz) & Punch Bass
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -283,7 +267,6 @@ private fun SubBassTab(
             }
         }
 
-        // Treble Clarity & Low-Pass Crossover Sliders
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -333,7 +316,6 @@ private fun EqualizerTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Preset Chips Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -402,7 +384,6 @@ private fun EqualizerTab(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Directly Touch-Interactive Parametric/Graphic EQ Curve Canvas
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -477,7 +458,6 @@ private fun EqualizerTab(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 10 Touch-Draggable Vertical Faders
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -585,7 +565,6 @@ private fun ProDspTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Multi-Band Compressor + Limiter + Auto-Gain
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -671,7 +650,6 @@ private fun ProDspTab(
             }
         }
 
-        // Spatial: Stereo Widener, Crossfeed Headphone & Reverb
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -743,11 +721,7 @@ private fun ProDspTab(
 private fun OutputAndTimeTab(
     dspState: DspState,
     outputDevices: List<AudioOutputDeviceInfo>,
-    exportStatus: ExportStatus,
-    hasLocalMediaLoaded: Boolean,
-    viewModel: RspMusicViewModel,
-    onPickLocalMedia: () -> Unit,
-    onTriggerExport: () -> Unit
+    viewModel: RspMusicViewModel
 ) {
     Column(
         modifier = Modifier
@@ -755,25 +729,7 @@ private fun OutputAndTimeTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Prominent Local Media File Picker Button
-        Button(
-            onClick = onPickLocalMedia,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .testTag("pick_local_music_button"),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = LuxuryGold,
-                contentColor = StudioAbyss
-            )
-        ) {
-            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Pilih File Musik Lokal (FLAC / WAV / MP3 / MP4)", style = MaterialTheme.typography.titleSmall)
-        }
-
-        // Output Routing & DAC
+        // Output Routing: Speaker HP, USB DAC, Bluetooth Audio
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
@@ -939,52 +895,6 @@ private fun OutputAndTimeTab(
                     onValueChange = viewModel::setTempoMultiplier,
                     testTag = "slider_tempo"
                 )
-            }
-        }
-
-        // Optional 24-bit WAV Export when local file is loaded
-        if (hasLocalMediaLoaded) {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    when (exportStatus) {
-                        is ExportStatus.Exporting -> {
-                            LinearProgressIndicator(
-                                progress = { exportStatus.progress },
-                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                                color = LuxuryGold,
-                                trackColor = GoldBorder
-                            )
-                            Text(
-                                text = "${(exportStatus.progress * 100).toInt()}% • ${exportStatus.statusText}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LuxuryGold
-                            )
-                        }
-                        is ExportStatus.Success -> {
-                            Text(exportStatus.message, style = MaterialTheme.typography.labelMedium, color = EmeraldActive)
-                        }
-                        is ExportStatus.Error -> {
-                            Text(exportStatus.message, style = MaterialTheme.typography.labelMedium, color = CrimsonClip)
-                        }
-                        ExportStatus.Idle -> Unit
-                    }
-
-                    OutlinedButton(
-                        onClick = onTriggerExport,
-                        enabled = exportStatus !is ExportStatus.Exporting,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("export_wav_button")
-                    ) {
-                        Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = GlowingAmber, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Ekspor Mastered 24-Bit WAV", style = MaterialTheme.typography.labelMedium, color = GlowingAmber)
-                    }
-                }
             }
         }
     }
